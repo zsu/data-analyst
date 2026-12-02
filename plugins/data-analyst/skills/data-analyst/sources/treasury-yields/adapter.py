@@ -1,14 +1,18 @@
-"""treasury-yields adapter: one CSV request per calendar year, stacked into one tidy table per request.
+"""treasury-yields adapter: the archive CSVs that hold the requested years, stacked into one tidy table per request.
 
-home.treasury.gov serves each interest-rate feed as one CSV per calendar year (verified 2026-10-20):
-  https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/<year>/all
-      ?type=<feed>&field_tdr_date_value=<year>&_format=csv
-(the trailing "&page" seen on the site's own links is not needed; "all" for the year is refused with HTTP
-403; a year before the feed starts, or in the future, returns HTTP 200 with an empty body). Rows come newest
-first with a "Date" column in MM/DD/YYYY. This adapter
-  - requests every year from start_year to end_year (default: the current year),
-  - writes `date` as YYYY-MM-DD (the published MM/DD/YYYY converted; nothing else is changed) and keeps every
-    maturity column with the published header ("1 Mo", "1.5 Month", "10 Yr", "4 WEEKS BANK DISCOUNT" ...),
+home.treasury.gov serves each interest-rate feed as static CSV archive files (verified 2026-12-02; the old
+daily-treasury-rates.csv/<year>/all and pages/xml URLs now answer HTTP 404):
+  https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/<file>
+where <file> is "<archive>-<year>.csv" for each year from 2024 (the current year grows daily) and
+"<archive>-<first>-<last>.csv" for earlier years, in decade blocks cut at the feed's first year and at 2023
+(par-yield-curve-rates-1990-1999.csv, ...-2020-2023.csv; bill-rates-2002-2009.csv). The site's manifest
+(https://home.treasury.gov/api/rates/manifest.json) lists them. Each file has a "Date" column: MM/DD/YYYY and
+newest first in the yearly files; oldest first in the decade files, some with M/D/YY dates (1990-1999,
+2000-2009 and 2010-2019 par and bill files) and the 2020-2023 files with lower-case headers. This adapter
+  - fetches each archive file that holds a year from start_year to end_year (default: the current year) once,
+    and keeps only the rows of the requested years,
+  - writes `date` as YYYY-MM-DD (the published date converted; nothing else is changed) and keeps every
+    maturity column with the current published header ("1 Mo", "1.5 Month", "10 Yr", "4 WEEKS BANK DISCOUNT" ...),
   - stacks the years oldest first; maturities a year did not publish (2 Mo before Oct 2018, 30 Yr from Feb
     2002 to Feb 2006, 4 Mo before Oct 2022, 1.5 Month before 2025) are empty cells; a published 0.00 is a real
     value and is kept as published.
@@ -27,6 +31,25 @@ from core import packfiles  # noqa: E402
 from core.http import DataError  # noqa: E402
 
 SPEC_ONLY = ("start_year", "end_year", "year")
+YEARLY_FROM = 2024          # one archive file per year from here on; earlier years sit in decade files
+
+
+def archive_file(ep: dict, year: int) -> str:
+    """The archive file name that holds `year` of this feed."""
+    base = ep.get("archive") or ""
+    if year >= YEARLY_FROM:
+        return f"{base}-{year}.csv"
+    first = max(year - year % 10, int(ep.get("first_year") or 0))
+    last = min(year - year % 10 + 9, YEARLY_FROM - 1)
+    return f"{base}-{first}-{last}.csv"
+
+
+def _files(ep: dict, years: list[int]) -> list[tuple[str, list[int]]]:
+    """[(file, the requested years it holds)] in year order, each file once."""
+    out: dict[str, list[int]] = {}
+    for y in years:
+        out.setdefault(archive_file(ep, y), []).append(y)
+    return list(out.items())
 
 
 def _years(req: dict, ep: dict) -> list[int]:
@@ -41,11 +64,21 @@ def _years(req: dict, ep: dict) -> list[int]:
 
 
 def _iso(v: str) -> str:
+    """MM/DD/YYYY (or M/D/YY, as some archive files before 2020 write it) -> YYYY-MM-DD."""
     parts = str(v or "").strip().split("/")
     if len(parts) == 3 and all(x.isdigit() for x in parts):
         m, d, y = (int(x) for x in parts)
+        if len(parts[2]) <= 2:                       # two-digit years: the feeds start in 1990
+            y += 1900 if y >= 50 else 2000
         return f"{y:04d}-{m:02d}-{d:02d}"
     return str(v or "").strip()
+
+
+def _canon(ep: dict, rows: list[dict]) -> list[dict]:
+    """Published headers with Treasury's current spelling: the 2020-2023 archive files write them in lower case
+    ("date", "10 yr", "lt composite (>10 yrs)"). Headers not in the endpoint's `columns` are kept as published."""
+    names = {c.lower(): c for c in ["Date", *(ep.get("columns") or [])]}
+    return [{names.get(str(k).strip().lower(), str(k).strip()): v for k, v in r.items()} for r in rows]
 
 
 def _tidy(chunks: list[list[dict]]) -> list[dict]:
@@ -110,15 +143,19 @@ def fetch(spec, pack, route):
         if probs:
             raise DataError("; ".join(probs), kind="bad_request")
         base = {k: v for k, v in params.items() if k not in SPEC_ONLY}
+        years = _years(r, ep)
         chunks, empty = [], []
-        for y in _years(r, ep):
-            rows, _ = gr.fetch_request(client, ep, {**base, "year": y, "field_tdr_date_value": y})
-            (chunks.append(rows) if rows else empty.append(y))
+        for fname, ys in _files(ep, years):
+            rows, _ = gr.fetch_request(client, ep, {**base, "file": fname})
+            rows = _canon(ep, rows)
+            for y in ys:
+                got = [x for x in rows if _iso(x.get("Date", ""))[:4] == str(y)]
+                (chunks.append(got) if got else empty.append(y))
         if empty:
             notes.append(f"{r['name']}: no rows published for {', '.join(map(str, empty))}")
         rows = _tidy(chunks)
         if not rows and not r.get("allow_empty"):
-            raise DataError(f"request {r['name']!r} returned no rows for {_years(r, ep)} (see source.md: feed "
+            raise DataError(f"request {r['name']!r} returned no rows for {years} (see source.md: feed "
                             "start years)", kind="bad_request")
         if rows:
             notes.append(f"{r['name']}: {rows[0]['date']} to {rows[-1]['date']}, {len(rows):,} days")
@@ -133,24 +170,29 @@ def manual_items(spec, pack):
         ep, params, probs = gr.resolve(pack, r)
         if probs:
             continue
-        feed = params.get("type")
-        for y in _years(r, ep):
-            items.append({"name": f"{r['name']}#{y}", "request": r["name"],
-                          "url": f"{base}/daily-treasury-rates.csv/{y}/all?type={feed}&field_tdr_date_value={y}"
-                                 "&_format=csv",
-                          "filename": f"{r['name']}_{y}.csv", "needs_key": False, "method": "GET", "body": None,
-                          "note": "or: Interest Rate Statistics page > choose the rate type and the year > Download CSV"})
+        for fname, ys in _files(ep, _years(r, ep)):
+            span = str(ys[0]) if len(ys) == 1 else f"{ys[0]}-{ys[-1]}"
+            items.append({"name": f"{r['name']}#{span}", "request": r["name"],
+                          "url": f"{base}/daily-treasury-rate-archives/{fname}",
+                          "filename": f"{r['name']}_{fname}", "needs_key": False, "method": "GET", "body": None,
+                          "note": f"holds {fname[len(ep.get('archive', '')) + 1:-4]}; only {span} is kept. Or: "
+                                  "Interest Rate Statistics page > choose the rate type > Daily Treasury Rate "
+                                  "Archives"})
     return items
 
 
 def parse_upload(pack, req, paths):
+    ep, _, probs = gr.resolve(pack, req)
     chunks = []
     for p in paths:
         with open(p, encoding="utf-8-sig", newline="") as f:
-            rows = list(csv.DictReader(io.StringIO(f.read())))
+            rows = _canon(ep, list(csv.DictReader(io.StringIO(f.read()))))
         if rows and "Date" not in rows[0]:
             raise DataError(f"{os.path.basename(p)} has no Date column: upload the CSV from the download link",
                             kind="bad_request")
         chunks.append([{k: ("" if v is None or str(v).strip() in ("", "N/A") else v) for k, v in r.items()}
                        for r in rows])
+    if not probs:                       # an archive file can hold more years than the request asked for
+        keep = {str(y) for y in _years(req, ep)}
+        chunks = [[r for r in rows if _iso(r.get("Date", ""))[:4] in keep] for rows in chunks]
     return _tidy(chunks)

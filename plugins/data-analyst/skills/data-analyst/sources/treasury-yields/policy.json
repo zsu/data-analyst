@@ -59,13 +59,13 @@
       ]
     },
     "manual": {
-      "how": "Open https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics, pick the rate type (Daily Treasury Par Yield Curve Rates, Par Real Yield Curve, Bill Rates, Long-Term Rates, Real Long-Term Rates) and the year, choose Download CSV, and upload one file per year; or open the links in INSTRUCTIONS.md."
+      "how": "Open the links in INSTRUCTIONS.md, or the Daily Treasury Rate Archives page (https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives), and download the CSV files for the rate type (Par Yield Curve, Par Real Yield Curve, Bill Rates, Long-Term Rates, Real Long-Term Rates) and years: one file per year from 2024, one per decade before. Upload them; only the requested years are kept."
     }
   },
   "cache": {
     "mode": "run_only",
     "ttl_hours": null,
-    "why": "One small CSV per year (5-20 KB); the current year grows daily, so data/ is reused within a run only."
+    "why": "Small CSV archive files (one per year from 2024, one per decade before); the current year grows daily, so data/ is reused within a run only."
   },
   "redistribution": {
     "mode": "allowed",

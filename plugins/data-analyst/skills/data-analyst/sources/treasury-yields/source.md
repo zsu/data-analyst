@@ -11,9 +11,13 @@ Depth: standard. Key: none. Treasury's daily market rates: the par yield curve (
   market yields); policy rates, corporate yields and long FRED histories before 1990 (fred).
 
 ## Endpoints and datasets
-One CSV per feed and calendar year (verified live 2026-10-20):
-`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/<year>/all?type=<feed>&field_tdr_date_value=<year>&_format=csv`.
-The adapter requests every year from `start_year` to `end_year` and stacks them.
+Static CSV archive files per feed (verified live 2026-12-02; the old `daily-treasury-rates.csv/<year>/all`
+URLs answer HTTP 404):
+`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/<file>`,
+one file per year from 2024 (`par-yield-curve-rates-2025.csv`; the current year grows daily) and decade files
+before (`par-yield-curve-rates-2010-2019.csv`, `...-2020-2023.csv`; the first block starts with the feed). The
+site lists them in https://home.treasury.gov/api/rates/manifest.json. The adapter downloads each file that
+holds a year from `start_year` to `end_year` once, keeps those years and stacks them.
 
 | Endpoint (alias) | Feed `type` | Columns (percent) | From |
 |---|---|---|---|
@@ -36,14 +40,15 @@ series: fred (DGS10 ...). `--endpoints` and `--search "real yield"` list these.
  "requests": [{"name": "real", "endpoint": "real_yield_curve", "params": {"year": 2025}},
               {"name": "lt", "endpoint": "long_term_rates", "params": {"year": 2025}}]}
 ```
-`year` takes one year; `start_year` and `end_year` a range (one request per year, at most 40); with neither,
-the current year. A year before a feed starts is refused (`fix_spec`).
+`year` takes one year; `start_year` and `end_year` a range (at most 40 years; one file per year from 2024,
+one per decade before); with neither, the current year. A year before a feed starts is refused (`fix_spec`).
 
 ## Data format and traps
 - Output `<out>/data/treasury-yields/<name>.csv`: `date` (YYYY-MM-DD, converted from the published
-  MM/DD/YYYY) then one column per maturity with Treasury's own header ("10 Yr", "1.5 Month", "4 WEEKS BANK
-  DISCOUNT"); values are percent as published (two decimals). Rows are oldest first (the files are newest
-  first).
+  MM/DD/YYYY, or M/D/YY in some files before 2020) then one column per maturity with Treasury's current
+  header ("10 Yr", "1.5 Month", "4 WEEKS BANK DISCOUNT"; the 2020-2023 files write them in lower case and
+  the pack restores the current spelling). Values are percent as published: two decimals in the yearly
+  files, trailing zeros dropped in the decade files (5.6 is 5.60). Rows are oldest first.
 - Maturities not published on a date are empty cells (checked in the files): 1 Mo from 2001-07-31, 2 Mo
   from 2018-10-16, 4 Mo from 2022-10-19, 1.5 Month from 2025-02-18, 20 Yr from 1993-10-01; no 30 Yr from
   2002-02-19 to 2006-02-08 (the long-term composite covers that gap). The column set therefore changes
@@ -66,13 +71,16 @@ the current year. A year before a feed starts is refused (`fix_spec`).
 - Treasury occasionally corrects a day's values; the current year's file grows each business day. Record the
   retrieval date.
 - The site is slow for clients whose User-Agent contains a URL (about 8 s per request); this pack sends a
-  plain one. A year in the future, or before a feed starts, returns HTTP 200 with an empty body.
+  plain one. A year before a feed starts or in the future is refused at `--check`; a year with no rows in
+  its file gets a fetch note.
+- The 2000-2009 long-term rates file has a third column, "Extrapolation Factor", that later files do not.
 
 ## Access
-No key. Route `api` when home.treasury.gov answers (one request per feed and year, 5-20 KB each). Manual
-route: INSTRUCTIONS.md lists one CSV link per year, saved as `<name>_<year>.csv`; or open
-https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics, choose the rate
-type and the year, Download CSV, and upload each file; then `--ingest`.
+No key. Route `api` when home.treasury.gov answers (one file per feed and year from 2024, 4-20 KB, and one
+per decade before, 16-160 KB). Manual route: INSTRUCTIONS.md lists the archive file links, saved as
+`<name>_<file>`; or open the Daily Treasury Rate Archives page
+(https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives),
+download the files for the rate type and years, and upload them; `--ingest` keeps only the requested years.
 
 ## Citation and terms
 "U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates (or the feed used), home.treasury.gov,

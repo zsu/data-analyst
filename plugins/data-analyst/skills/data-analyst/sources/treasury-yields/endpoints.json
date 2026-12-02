@@ -6,14 +6,36 @@
   },
   "endpoints": {
     "par_yield_curve": {
-      "path": "/daily-treasury-rates.csv/{year}/all",
+      "path": "/daily-treasury-rate-archives/{file}",
+      "archive": "par-yield-curve-rates",
+      "feed": "daily_treasury_yield_curve",
+      "columns": [
+        "1 Mo",
+        "1.5 Month",
+        "2 Mo",
+        "3 Mo",
+        "4 Mo",
+        "6 Mo",
+        "1 Yr",
+        "2 Yr",
+        "3 Yr",
+        "5 Yr",
+        "7 Yr",
+        "10 Yr",
+        "20 Yr",
+        "30 Yr"
+      ],
       "method": "GET",
-      "description": "Daily Treasury par yield curve rates (CMT), percent, one column per maturity from 1 Mo to 30 Yr; from 1990. One request per calendar year.",
+      "description": "Daily Treasury par yield curve rates (CMT), percent, one column per maturity from 1 Mo to 30 Yr; from 1990. One file per year from 2024; earlier years come in decade files.",
       "first_year": 1990,
       "params": {
-        "year": {
+        "file": {
           "in": "path",
-          "desc": "set by the adapter from year / start_year / end_year"
+          "desc": "set by the adapter: the archive file that holds each year"
+        },
+        "year": {
+          "in": "spec",
+          "desc": "one calendar year"
         },
         "start_year": {
           "in": "spec",
@@ -22,15 +44,9 @@
         "end_year": {
           "in": "spec",
           "desc": "last calendar year (default: start_year or the current year)"
-        },
-        "type": {
-          "desc": "fixed: daily_treasury_yield_curve"
         }
       },
-      "defaults": {
-        "type": "daily_treasury_yield_curve",
-        "_format": "csv"
-      },
+      "defaults": {},
       "records": "$csv",
       "paging": {
         "type": "none"
@@ -43,14 +59,27 @@
       "flatten": false
     },
     "real_yield_curve": {
-      "path": "/daily-treasury-rates.csv/{year}/all",
+      "path": "/daily-treasury-rate-archives/{file}",
+      "archive": "par-real-yield-curve-rates",
+      "feed": "daily_treasury_real_yield_curve",
+      "columns": [
+        "5 YR",
+        "7 YR",
+        "10 YR",
+        "20 YR",
+        "30 YR"
+      ],
       "method": "GET",
       "description": "Daily Treasury par real yield curve rates (TIPS), percent, 5 YR to 30 YR; from 2003.",
       "first_year": 2003,
       "params": {
-        "year": {
+        "file": {
           "in": "path",
-          "desc": "set by the adapter"
+          "desc": "set by the adapter: the archive file that holds each year"
+        },
+        "year": {
+          "in": "spec",
+          "desc": "one calendar year"
         },
         "start_year": {
           "in": "spec",
@@ -59,15 +88,9 @@
         "end_year": {
           "in": "spec",
           "desc": "last calendar year"
-        },
-        "type": {
-          "desc": "fixed: daily_treasury_real_yield_curve"
         }
       },
-      "defaults": {
-        "type": "daily_treasury_real_yield_curve",
-        "_format": "csv"
-      },
+      "defaults": {},
       "records": "$csv",
       "paging": {
         "type": "none"
@@ -80,14 +103,36 @@
       "flatten": false
     },
     "bill_rates": {
-      "path": "/daily-treasury-rates.csv/{year}/all",
+      "path": "/daily-treasury-rate-archives/{file}",
+      "archive": "bill-rates",
+      "feed": "daily_treasury_bill_rates",
+      "columns": [
+        "4 WEEKS BANK DISCOUNT",
+        "4 WEEKS COUPON EQUIVALENT",
+        "6 WEEKS BANK DISCOUNT",
+        "6 WEEKS COUPON EQUIVALENT",
+        "8 WEEKS BANK DISCOUNT",
+        "8 WEEKS COUPON EQUIVALENT",
+        "13 WEEKS BANK DISCOUNT",
+        "13 WEEKS COUPON EQUIVALENT",
+        "17 WEEKS BANK DISCOUNT",
+        "17 WEEKS COUPON EQUIVALENT",
+        "26 WEEKS BANK DISCOUNT",
+        "26 WEEKS COUPON EQUIVALENT",
+        "52 WEEKS BANK DISCOUNT",
+        "52 WEEKS COUPON EQUIVALENT"
+      ],
       "method": "GET",
       "description": "Daily Treasury bill rates: bank discount and coupon-equivalent rates for 4- to 52-week bills (closing market bid), percent; from 2002.",
       "first_year": 2002,
       "params": {
-        "year": {
+        "file": {
           "in": "path",
-          "desc": "set by the adapter"
+          "desc": "set by the adapter: the archive file that holds each year"
+        },
+        "year": {
+          "in": "spec",
+          "desc": "one calendar year"
         },
         "start_year": {
           "in": "spec",
@@ -96,15 +141,9 @@
         "end_year": {
           "in": "spec",
           "desc": "last calendar year"
-        },
-        "type": {
-          "desc": "fixed: daily_treasury_bill_rates"
         }
       },
-      "defaults": {
-        "type": "daily_treasury_bill_rates",
-        "_format": "csv"
-      },
+      "defaults": {},
       "records": "$csv",
       "paging": {
         "type": "none"
@@ -117,14 +156,25 @@
       "flatten": false
     },
     "long_term_rates": {
-      "path": "/daily-treasury-rates.csv/{year}/all",
+      "path": "/daily-treasury-rate-archives/{file}",
+      "archive": "long-term-rates",
+      "feed": "daily_treasury_long_term_rate",
+      "columns": [
+        "LT COMPOSITE (>10 Yrs)",
+        "TREASURY 20-Yr CMT",
+        "Extrapolation Factor"
+      ],
       "method": "GET",
       "description": "Daily Treasury long-term rates: the long-term composite rate (>10 years) and the 20-year CMT, percent; from 2000.",
       "first_year": 2000,
       "params": {
-        "year": {
+        "file": {
           "in": "path",
-          "desc": "set by the adapter"
+          "desc": "set by the adapter: the archive file that holds each year"
+        },
+        "year": {
+          "in": "spec",
+          "desc": "one calendar year"
         },
         "start_year": {
           "in": "spec",
@@ -133,15 +183,9 @@
         "end_year": {
           "in": "spec",
           "desc": "last calendar year"
-        },
-        "type": {
-          "desc": "fixed: daily_treasury_long_term_rate"
         }
       },
-      "defaults": {
-        "type": "daily_treasury_long_term_rate",
-        "_format": "csv"
-      },
+      "defaults": {},
       "records": "$csv",
       "paging": {
         "type": "none"
@@ -154,14 +198,23 @@
       "flatten": false
     },
     "real_long_term": {
-      "path": "/daily-treasury-rates.csv/{year}/all",
+      "path": "/daily-treasury-rate-archives/{file}",
+      "archive": "real-long-term-rates",
+      "feed": "daily_treasury_real_long_term",
+      "columns": [
+        "LT Real Average (10> Yrs)"
+      ],
       "method": "GET",
       "description": "Daily Treasury real long-term rate average (TIPS with more than 10 years to maturity), percent; from 2000.",
       "first_year": 2000,
       "params": {
-        "year": {
+        "file": {
           "in": "path",
-          "desc": "set by the adapter"
+          "desc": "set by the adapter: the archive file that holds each year"
+        },
+        "year": {
+          "in": "spec",
+          "desc": "one calendar year"
         },
         "start_year": {
           "in": "spec",
@@ -170,15 +223,9 @@
         "end_year": {
           "in": "spec",
           "desc": "last calendar year"
-        },
-        "type": {
-          "desc": "fixed: daily_treasury_real_long_term"
         }
       },
-      "defaults": {
-        "type": "daily_treasury_real_long_term",
-        "_format": "csv"
-      },
+      "defaults": {},
       "records": "$csv",
       "paging": {
         "type": "none"
