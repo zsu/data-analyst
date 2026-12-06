@@ -1157,6 +1157,12 @@ class TestSpreadsheetRecords(unittest.TestCase):
         with self.assertRaises(DataError):                    # row 2 is empty: no invented col1, col2 names
             gr._records({"records": "$xlsx", "header_row": 2}, self.R(buf.getvalue()))
 
+    def test_csv_in_windows_1252_keeps_its_letters(self):
+        body = "county,value\nDo\u00f1a Ana,3\n".encode("cp1252")
+        self.assertEqual(gr._records({"records": "$csv"}, self.R(body)), [{"county": "Do\u00f1a Ana", "value": "3"}])
+        self.assertEqual(gr._records({"records": "$csv"}, self.R("\ufeffk,v\n\u00e9,1\n".encode("utf-8"))),
+                         [{"k": "\u00e9", "v": "1"}])
+
     def test_zip_members_are_stacked_in_name_order(self):
         import io
         import zipfile

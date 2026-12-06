@@ -213,10 +213,17 @@ def _rows(f):
         yield row
 
 
-def _num(v) -> float:
+def _num(v, unread: dict | None = None, field: str = "") -> float:
+    """An amount from the CSV: empty is 0 (no amount), "$1,234.50" is 1234.5. Anything else is not guessed as 0
+    silently: it is counted in `unread` (by field), and the fetch says the sums leave it out."""
+    if v in (None, ""):
+        return 0.0
+    t = str(v).strip().replace("$", "").replace(",", "")
     try:
-        return float(v) if v not in (None, "") else 0.0
+        return float(t) if t else 0.0
     except ValueError:
+        if unread is not None:
+            unread[field] = unread.get(field, 0) + 1
         return 0.0
 
 
@@ -228,6 +235,10 @@ class _Cohorts:
     def __init__(self, groups: list[str]):
         self.groups = groups
         self.cells: dict = {}
+        self.unread: dict[str, int] = {}          # amounts that are not numbers, by field: left out of the sums
+
+    def unread_text(self) -> str:
+        return ", ".join(f"{n:,} {k}" for k, n in sorted(self.unread.items()))
 
     def add(self, row: dict, as_of: str):
         g = []
@@ -240,7 +251,8 @@ class _Cohorts:
                                                                             for s in STATUS_CODES},
                                         "gross_chargeoff_amount": 0.0, "loans_other_status": 0})
         st = row["loan_status_code"]
-        ga, gu = _num(row.get("GrossApproval")), _num(row.get("SBAGuaranteedApproval"))
+        ga = _num(row.get("GrossApproval"), self.unread, "GrossApproval")
+        gu = _num(row.get("SBAGuaranteedApproval"), self.unread, "SBAGuaranteedApproval")
         c["loans"] += 1
         c["gross_approval"] += ga
         c["sba_guaranteed"] += gu
@@ -252,7 +264,7 @@ class _Cohorts:
             c["loans_disbursed"] += 1
             c["disbursed_gross_approval"] += ga
             c["disbursed_sba_guaranteed"] += gu
-        c["gross_chargeoff_amount"] += _num(row.get("GrossChargeOffAmount"))
+        c["gross_chargeoff_amount"] += _num(row.get("GrossChargeOffAmount"), self.unread, "GrossChargeOffAmount")
 
     def table(self, program: str) -> list[dict]:
         out = []
@@ -338,6 +350,10 @@ def fetch(spec, pack, route):
                     break
             if agg is not None:
                 rows = agg.table(_program(p))
+                if agg.unread:
+                    notes.append(gr.incomplete_note(r["name"], f"amounts that are not numbers were left out of the "
+                                                    f"dollar sums ({agg.unread_text()} value(s)); the sums are low by "
+                                                    "those loans. Check the file's values."))
             if not rows and not r.get("allow_empty"):
                 raise DataError(f"request {r['name']!r} matched no loans: check the years, state, naics, "
                                 "loan_status and processing_method values (see source.md); add \"allow_empty\": "
@@ -384,4 +400,8 @@ def parse_upload(pack, req, paths):
         with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
             if _read(endpoint, p, f, os.path.basename(path), limit, rows, agg):
                 break
+    if agg is not None and agg.unread:
+        raise DataError(f"request {req.get('name')!r}: amounts that are not numbers ({agg.unread_text()} value(s)) "
+                        "would be left out of the dollar sums: check the uploaded file is the SBA CSV as published",
+                        kind="api")
     return agg.table(_program(p)) if agg is not None else rows

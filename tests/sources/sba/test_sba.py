@@ -72,6 +72,21 @@ class TestSba(PackTest):
         self.assertEqual(g[("2015", "CO")]["loans"], "14")
         self.assertNotIn("sba_guaranteed", g[("2015", "CO")])          # 504 files have no guaranty column
 
+    def test_amounts_that_are_not_numbers_are_counted_not_zeroed(self):
+        """A formatted amount ("$1,250.00") is read; one that is not a number is never summed as 0 silently: it is
+        counted, and the fetch marks the sums incomplete (an upload is refused)."""
+        from testkit import load_pack_module
+        ad = load_pack_module("sba")
+        self.assertEqual(ad._num("$1,250.00"), 1250.0)
+        self.assertEqual(ad._num(""), 0.0)
+        agg = ad._Cohorts([])
+        base = {"ApprovalFY": "2024", "loan_status_code": "PIF", "SBAGuaranteedApproval": "500",
+                "GrossChargeOffAmount": ""}
+        agg.add({**base, "GrossApproval": "$1,000"}, "2026-09-30")
+        agg.add({**base, "GrossApproval": "N/A"}, "2026-09-30")
+        self.assertEqual(agg.unread, {"GrossApproval": 1})
+        self.assertEqual(float(agg.table("7a")[0]["gross_approval"]), 1000.0)
+
     def test_bad_specs_are_fix_spec(self):
         for p in ({"program": "8a", "approval_fy": 2020}, {"program": "7a"},
                   {"program": "7a", "approval_fy": 2020, "start_fy": 2019},

@@ -77,8 +77,9 @@ Codes (`--search` finds them; `--endpoints` lists the catalog):
   standard error or the significance result next to every comparison (the audit checks this).
 - In comparison rows `gap` = focal minus target; every pair appears twice (A vs B and B vs A). Keep one.
 - **Suppressed estimates arrive as `value` 999 with `stdError` -1** and `isStatDisplayable` 0 (reporting
-  standard not met, too few students). The pack adds `value_flag` = "suppressed" for those rows: drop them,
-  never average 999. When every estimate of a request or of one year is withheld, the fetch notes it with
+  standard not met, too few students). The pack leaves `value` and `stdError` empty for those rows (the codes
+  are kept in `value_raw` and `stdError_raw`) and adds `value_flag` = "suppressed": drop them, and never fill
+  them in. When every estimate of a request or of one year is withheld, the fetch notes it with
   the reasons (a variable not reported that year names its replacement). `errorFlag` is a bit sum; the pack decodes it into `errorFlag_notes` ("Reporting
   standard not met", "Race note type 1", ...). Notes such as 512 keep the value; they are footnotes.
 - Values are unrounded (216.113410808617). NAEP publishes whole-number scores; round for display only,

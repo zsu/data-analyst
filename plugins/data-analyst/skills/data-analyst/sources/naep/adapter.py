@@ -3,10 +3,12 @@
 - before_request: subject names are case-insensitive and take aliases (math -> mathematics); the
   subscale defaults to the subject's composite (math grade 12 -> MWPCM, the 2005-framework scale);
   "year" is accepted for "Year".
-- normalize: the published values stay as they are. Suppressed estimates arrive as value 999 with
-  stdError -1 and isStatDisplayable 0; a `value_flag` column says "suppressed" for those rows, and every
-  errorFlag column (errorFlag, focalErrorFlag, errorFlag1, ...) gets a decoded `<column>_notes` column
-  from the bit table in the NAEP API documentation.
+- normalize: suppressed estimates arrive as value 999 with stdError -1 and isStatDisplayable 0. Those two
+  codes are not numbers, so they move to `<column>_raw` (value_raw 999, stdError_raw -1) and the cell is left
+  empty, as every pack writes a missing value: a mean or a chart can never pick up a 999. A `value_flag` column
+  says "suppressed" for those rows, and every errorFlag column (errorFlag, focalErrorFlag, errorFlag1, ...)
+  gets a decoded `<column>_notes` column from the bit table in the NAEP API documentation. Every other
+  published value stays as it is.
 - fetch / parse_upload: the generic fetch, but a body that is not valid JSON is repaired before parsing when
   the only fault is unescaped double quotes inside string values (type=independentvariables for 2024 puts
   quoted survey items inside longLabel, verified live 2026-10-22); a note says so. Any other malformed
@@ -143,7 +145,23 @@ def normalize(req, ep, rows):
                 hidden = True
         if any(k in r for k in ("value", "focalValue", "stat1")):
             r["value_flag"] = "suppressed" if hidden else ""
+        if hidden:
+            for col in list(r):
+                if _sentinel(col, r[col]):
+                    r[col + "_raw"], r[col] = r[col], ""
     return rows
+
+
+def _sentinel(col: str, v) -> bool:
+    """NAEP's codes for a withheld cell: 999 in an estimate column, -1 in a standard-error column."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return False
+    c = col.lower()
+    if "stderror" in c:
+        return x == -1
+    return x == 999 and (c in ("value", "focalvalue", "targetvalue") or c.startswith("stat") and c[4:].isdigit())
 
 
 # ---------------------------------------------------------------------- malformed JSON (stray quotes)
@@ -239,7 +257,7 @@ def withheld_note(req, rows) -> str | None:
     why = sorted({x.strip() for r in gone for k, v in r.items() if k.endswith("_notes") and v
                   for x in str(v).split(";")})
     which = "every estimate" if len(empty) == len(by_year) else f"every estimate for {', '.join(empty)}"
-    note = (f"{req['name']}: {which} is withheld (value 999, value_flag suppressed): "
+    note = (f"{req['name']}: {which} is withheld (value empty, NAEP's 999 in value_raw, value_flag suppressed): "
             f"{'; '.join(why) or 'no reason given'}. Do not report or average these cells.")
     if "Non-qualified independent variable" in why:
         var = str((req.get("params") or {}).get("variable") or "")

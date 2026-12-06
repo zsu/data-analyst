@@ -424,8 +424,8 @@ def _csv_text(data: bytes) -> str:
 
 def _records(ep: dict, resp) -> list:
     path = ep.get("records", "")
-    if path == "$csv":
-        return list(csv.DictReader(io.StringIO(resp.text())))
+    if path == "$csv":                               # UTF-8, else Windows-1252 (never U+FFFD in place of a letter)
+        return list(csv.DictReader(io.StringIO(_csv_text(resp.body))))
     if path == "$xlsx":
         return sheet_records(ep, resp.body)
     if path == "$xls":
@@ -781,7 +781,7 @@ def parse_upload(pack, req: dict, paths: list[str]) -> list[dict]:
             def text(self):
                 return data.decode("utf-8-sig", errors="replace")
         if p.lower().endswith(".csv") and ep.get("records") != "$csv":
-            rows += list(csv.DictReader(io.StringIO(R().text())))
+            rows += list(csv.DictReader(io.StringIO(_csv_text(data))))
         else:
             rows += _records(ep, R())
     rows = _clean(rows, ep)

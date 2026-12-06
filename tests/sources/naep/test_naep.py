@@ -41,8 +41,11 @@ class TestNaep(PackTest):
         chg = self.csv(out, "read4_change")
         self.assertEqual({x["sig"] for x in chg}, {"HIGHER", "LOWER"})
         wy = {x["varValueLabel"]: x for x in self.csv(out, "read4_wy_race")}
-        self.assertEqual(wy["Black"]["value"], "999")                          # published sentinel kept
+        self.assertEqual(wy["Black"]["value"], "")                             # 999 is a code, not a score
+        self.assertEqual(wy["Black"]["value_raw"], "999")                      # the published code is kept
+        self.assertEqual((wy["Black"]["stdError"], wy["Black"]["stdError_raw"]), ("", "-1"))
         self.assertEqual(wy["Black"]["value_flag"], "suppressed")
+        self.assertNotEqual(wy["White"]["value"], "")
         self.assertIn("Reporting standard not met", wy["Black"]["errorFlag_notes"])
         self.assertEqual(wy["White"]["value_flag"], "")
         st = self.csv(out, "math8_states")
