@@ -99,6 +99,17 @@ class TestDenies(HookTest):
         self.deny("Bash", {"command": "python -c \"import os; print(os.environ['FRED_API_KEY'])\""})
         self.deny("Bash", {"command": "python -c 'import os; print(os.environ.get(\"DATA_GOV_API_KEY\"))'"})
 
+    def test_symlink_to_a_key_file_and_declare_p(self):
+        link = os.path.join(self.tmp, "notes.txt")
+        os.symlink(os.path.join(self.cfg, "keys.json"), link)
+        self.deny("Read", {"file_path": link})
+        dlink = os.path.join(self.tmp, "stuff")
+        os.symlink(self.cfg, dlink)
+        self.deny("Read", {"file_path": os.path.join(dlink, "keys.json")})
+        for cmd in ("declare -p FRED_API_KEY", "typeset -p CENSUS_API_KEY", "declare -x -p HOME BEA_API_KEY"):
+            self.deny("Bash", {"command": cmd})
+        self.allow("Bash", {"command": "declare -p PATH"})
+
     def test_environment_dumps_while_a_key_is_set(self):
         env = {"BEA_API_KEY": FAKE_BEA}
         for cmd in ("env", "printenv", "env | sort", "set", "export -p", "declare -x", "cd /tmp && printenv > e.txt",

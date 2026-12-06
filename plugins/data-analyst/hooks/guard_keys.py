@@ -139,6 +139,10 @@ def norm(path: str, cwd: str | None = None) -> str:
             p = m.group(1) + ":" + (m.group(2) or "/")
     if not os.path.isabs(p):
         p = os.path.join(cwd or os.getcwd(), p)
+    try:
+        p = os.path.realpath(p)                  # a symlink to a key file is that key file
+    except (OSError, ValueError):
+        pass
     return os.path.normcase(os.path.normpath(p))
 
 
@@ -177,6 +181,8 @@ def _expands_key(cmd: str, s: Secrets) -> str | None:
             e = re.escape(v)
             if re.search(r"(?<!\\)\$\{?%s\b|(?i:\$env:)%s\b|%%%s%%|(?i:\benv:\\?)%s\b" % (e, e, e, e), bare) or \
                     re.search(r"\bprintenv\s+%s\b" % e, cmd) or \
+                    re.search(r"\b(?:declare|typeset)\s+(?:-\w+\s+)*-[a-zA-Z]*p[a-zA-Z]*\s+(?:[\w-]+\s+)*%s\b" % e,
+                              cmd) or \
                     re.search(r"(?:environ|getenv|GetEnvironmentVariable|process\.env)\b[^;\n]{0,24}?\b%s\b" % e, cmd):
                 return f"the {n} variable"
     return None
