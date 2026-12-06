@@ -22,6 +22,7 @@ from core import policy as pol
 from core.env import SKILL_DIR
 
 SOURCES_DIR = os.path.join(SKILL_DIR, "sources")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")       # a pack id: one folder name under sources/, never a path
 
 
 @dataclass
@@ -72,8 +73,10 @@ def _load_source(name: str, path: str, src: str):
 
 
 def load(pid: str) -> Pack:
-    d = os.path.join(SOURCES_DIR, pid)
-    if not packfiles.is_pack(d):
+    """The pack sources/<pid>/. pid comes from --source, plan.json or setup_key.py: anything but a plain pack id
+    (a path such as ../x or /tmp/x would load and run code from outside the skill) is refused."""
+    d = os.path.join(SOURCES_DIR, pid) if isinstance(pid, str) and ID_RE.fullmatch(pid) else None
+    if d is None or not packfiles.is_pack(d):
         known = ", ".join(pack_ids())
         raise SystemExit(f"unknown source {pid!r}. Known sources: {known}")
     p = pol.load(d)

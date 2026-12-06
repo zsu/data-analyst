@@ -420,6 +420,21 @@ class TestPolicy(unittest.TestCase):
         self.assertIn("manual", probs)
         self.assertIn("retrieved", probs)
 
+    def test_pack_id_cannot_be_a_path(self):
+        # --source and plan.json name a pack: a path would load and run an adapter.py from outside the skill
+        from core import packs
+        with tempfile.TemporaryDirectory() as t:
+            json.dump({"id": "x"}, open(os.path.join(t, "policy.json"), "w"))
+            open(os.path.join(t, "source.md"), "w").write("# x\n")
+            open(os.path.join(t, "adapter.py"), "w").write("raise SystemExit('outside code ran')\n")
+            rel = os.path.relpath(t, packs.SOURCES_DIR)
+            for pid in (t, rel, "../x", "fred/../fred", "", "FRED", None):
+                with self.assertRaises(SystemExit) as e:
+                    packs.load(pid)
+                self.assertNotIn("outside code ran", str(e.exception), pid)
+                self.assertIn("unknown source", str(e.exception), pid)
+        self.assertEqual(packs.load("fred").id, "fred")
+
     def test_use_instead_gate(self):
         """A pointer to a pack must name a pack that covers it: fhfa once sent HMDA to cfpb (complaints only), and
         cfpb's own "Not here" line naming a gap must not count as covering it."""
