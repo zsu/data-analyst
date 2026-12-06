@@ -369,6 +369,28 @@ class TestBuild(ReportChainBase):
         r, _ = quiet(audit_report.audit, os.path.join(out, "report.json"))
         self.assertTrue(any(c == "links" and "person_extract" in m for c, ok, m in fails(r)), fails(r))
 
+    def test_reference_links_and_exhibit_files_stay_safe(self):
+        # a reference URL is agent-written text: only http(s) and doi become links; exhibit data stays in <out>
+        self.assertEqual(build_report.ref_href("https://www.bls.gov/cpi/"), "https://www.bls.gov/cpi/")
+        self.assertEqual(build_report.ref_href("doi:10.1000/xyz"), "https://doi.org/10.1000/xyz")
+        for bad in ("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", " JaVaScript:x", None):
+            self.assertEqual(build_report.ref_href(bad), "", bad)
+        html_ = build_report.references_html({"references": [{"id": "a", "citation": "A", "url": "javascript:alert(1)"}]})
+        self.assertNotIn("href='javascript", html_)
+        self.assertIn("javascript:alert(1)", html_)            # still shown, as text
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "out")
+            os.makedirs(out)
+            open(os.path.join(t, "secret.csv"), "w").write("a\n1\n")
+            for rel in ("../secret.csv", os.path.join(t, "secret.csv")):
+                with self.assertRaises(build_report.BuildError):
+                    build_report.load_rows({"data": rel}, out)
+                with self.assertRaises(build_report.BuildError):
+                    build_report.load_recessions(out, rel)
+            os.makedirs(os.path.join(out, "exhibits"))
+            open(os.path.join(out, "exhibits", "e.csv"), "w").write("a\n1\n")
+            self.assertEqual(build_report.load_rows({"data": "exhibits/e.csv"}, out)[0], [{"a": "1"}])
+
     def test_lib_written_outside_skill(self):
         self.assertTrue(os.path.exists(os.path.join(self.out, "lib", "facts.py")))
         self.assertTrue(os.path.exists(os.path.join(self.out, "lib", "alpha", "alphastats.py")))

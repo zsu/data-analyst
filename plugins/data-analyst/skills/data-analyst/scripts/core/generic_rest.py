@@ -296,6 +296,27 @@ def merge_for_each(spec: dict, tables: dict) -> dict:
 
 
 # ---------------------------------------------------------------------- fetching
+ZIP_MAX_BYTES = 1 << 30          # what a zip read into memory may unpack to: 1 GiB (the largest agency file is far less)
+ZIP_MAX_MEMBERS = 10_000
+
+
+def zip_problem(z: "zipfile.ZipFile", names=None, max_bytes: int | None = None,
+                max_members: int | None = None) -> str | None:
+    """Why a zip must not be unpacked (too many members, or more than max_bytes once unpacked; defaults
+    ZIP_MAX_BYTES, ZIP_MAX_MEMBERS), else None. The sizes are those the zip declares; zipfile never inflates a
+    member past its declared size."""
+    max_bytes = ZIP_MAX_BYTES if max_bytes is None else max_bytes
+    max_members = ZIP_MAX_MEMBERS if max_members is None else max_members
+    infos = z.infolist() if names is None else [z.getinfo(n) for n in names]
+    if len(z.infolist()) > max_members:
+        return f"the zip has {len(z.infolist()):,} members (more than {max_members:,}): not an agency data file"
+    total = sum(i.file_size for i in infos)
+    if total > max_bytes:
+        return (f"the zip unpacks to {total:,} bytes (more than {max_bytes:,}): not read; if "
+                "it is a real data file, unpack it yourself and pass the files")
+    return None
+
+
 def xlsx_sheets(src, only: set[str] | None = None) -> dict[str, list[list]]:
     """Read sheets of an .xlsx (a path, bytes or a binary file) into lists of row values, in workbook order
     (standard library only). Values are text as stored: numbers are not formatted, dates are serial numbers."""
@@ -306,6 +327,8 @@ def xlsx_sheets(src, only: set[str] | None = None) -> dict[str, list[list]]:
         z = zipfile.ZipFile(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
     except zipfile.BadZipFile:
         raise DataError("not an .xlsx workbook (an old .xls, or an HTML page in its place)", kind="api")
+    if (why := zip_problem(z)):
+        raise DataError(f"xlsx workbook: {why}", kind="api")
     shared = []
     if "xl/sharedStrings.xml" in z.namelist():
         for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
@@ -444,6 +467,8 @@ def _records(ep: dict, resp) -> list:
         if not members:
             raise DataError(f"no member matching {path[5:]!r} in the zip ({', '.join(z.namelist()[:10])})",
                             kind="api")
+        if (why := zip_problem(z, members)):
+            raise DataError(why, kind="api")
         rows = []
         for n in members:
             if n.lower().endswith(".xlsx"):

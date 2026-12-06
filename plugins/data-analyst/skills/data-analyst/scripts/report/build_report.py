@@ -215,6 +215,15 @@ def _key(v) -> str:
     return str(n) if n is not None else str(v)
 
 
+def inside(base: str, rel: str, what: str) -> str:
+    """base/rel, refused when it resolves outside the analysis folder (an absolute path, ../, a link out)."""
+    root = os.path.realpath(base)
+    path = os.path.realpath(os.path.join(root, str(rel)))
+    if os.path.commonpath([root, path]) != root:
+        fail(f"{what} {rel!r} is outside the analysis folder: name a file under it, relative to it")
+    return path
+
+
 def load_rows(ex: dict, base: str) -> tuple[list[dict], list[str], str]:
     if "rows" in ex:
         rows = ex["rows"]
@@ -224,7 +233,7 @@ def load_rows(ex: dict, base: str) -> tuple[list[dict], list[str], str]:
         w.writeheader()
         w.writerows(rows)
         return rows, cols, buf.getvalue()
-    with open(os.path.join(base, ex["data"]), encoding="utf-8-sig", newline="") as f:
+    with open(inside(base, ex["data"], "exhibit data"), encoding="utf-8-sig", newline="") as f:
         text = f.read()
     reader = csv.DictReader(io.StringIO(text))
     return list(reader), reader.fieldnames or [], text
@@ -235,7 +244,7 @@ REC_NOTE = "Shaded areas indicate recessions as dated by the National Bureau of 
 
 def load_recessions(base: str, rel: str) -> list[list[str]]:
     """[[start, end], ...] from a CSV with columns start, end (e.g. fred's tsstats.save_recessions)."""
-    path = os.path.join(base, rel)
+    path = inside(base, rel, "recession shading")
     if not os.path.exists(path):
         fail(f"a chart asks for recession shading but {rel} does not exist: write it in analysis.py (columns "
              "start, end; for example the FRED pack's save_recessions(OUT, recession_periods(<USREC>)))")
@@ -894,13 +903,25 @@ def footer_html(ctx: Ctx) -> str:
 
 
 # ----------------------------------------------------------------------------- appendix blocks
+def ref_href(url) -> str:
+    """A reference URL as a link target: http(s) as it is, doi:10.x as https://doi.org/10.x, anything else
+    (javascript:, data:, file:) none, so the page shows it as text."""
+    u = str(url or "").strip()
+    if re.match(r"(?i)https?://", u):
+        return u
+    if re.match(r"(?i)doi:\s*10\.", u):
+        return "https://doi.org/" + re.sub(r"(?i)^doi:\s*", "", u)
+    return ""
+
+
 def references_html(R: dict) -> str:
     refs = R.get("references") or []
     if not refs:
         return ""
     items = []
     for r in refs:
-        url = f" <a href='{esc(r['url'])}'>{esc(r['url'])}</a>" if r.get("url") else ""
+        url = f" <a href='{esc(ref_href(r['url']))}'>{esc(r['url'])}</a>" if ref_href(r.get("url")) else \
+            f" {esc(r['url'])}" if r.get("url") else ""
         acc = f" (accessed {esc(r['accessed'])})" if r.get("accessed") else ""
         use = f"<br><span class='muted'>Used for: {esc(r['used_for'])}</span>" if r.get("used_for") else ""
         items.append(f"<li id='ref-{esc(r['id'])}'>{inline_md(r.get('citation', ''))}.{url}{acc}{use}</li>")

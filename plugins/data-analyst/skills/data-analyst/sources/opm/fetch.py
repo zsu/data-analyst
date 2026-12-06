@@ -74,6 +74,7 @@ for _p in (os.path.join(SKILL, "scripts"), HERE):
 
 from core import keys, manual, package as core_package, packfiles, routes  # noqa: E402
 from core.env import ENVIRONMENTS, cache_root, detect_environment, upload_dirs  # noqa: E402
+from core.generic_rest import zip_problem  # noqa: E402
 from core.http import SOURCES  # noqa: E402
 from opm_api import BASE, DATASETS, OpmClient, OpmError, current_index  # noqa: E402
 import opm_io  # noqa: E402
@@ -681,6 +682,9 @@ def _prebuilt(spec: dict, out: str, src: str):
           "datasets": M.get("datasets"), "warnings": warn})
 
 
+ZIP_MAX_BYTES = 20 << 30        # an uploaded ZIP unpacked to disk: 20 GiB (every OPM file in it is under 100 MB)
+
+
 def ingest(spec: dict, spec_path: str, out: str, paths: list[str], no_cache: bool):
     """Package hand-downloaded files: a prebuilt data/ folder (or its ZIP), API Parquet files, or the
     website's TXT/JSON files (also inside .gz/.zip)."""
@@ -704,8 +708,12 @@ def ingest(spec: dict, spec_path: str, out: str, paths: list[str], no_cache: boo
             walk(p)
         elif p.lower().endswith(".zip") and len([n for n in zipfile.ZipFile(p).namelist() if not n.endswith("/")]) > 1:
             dst = os.path.join(tmp_root, f"zip{i}")       # one folder per ZIP, alongside the other arguments
+            z = zipfile.ZipFile(p)
+            why = zip_problem(z, max_bytes=ZIP_MAX_BYTES)
+            if why:
+                emit({"status": "error", "route": "manual_download", "message": f"{os.path.basename(p)}: {why}"}, 2)
             os.makedirs(dst)
-            zipfile.ZipFile(p).extractall(dst)
+            z.extractall(dst)
             walk(dst)
         else:
             found.append(p)
@@ -716,9 +724,24 @@ def ingest(spec: dict, spec_path: str, out: str, paths: list[str], no_cache: boo
             dst = os.path.join(tmp_root, f"pq{k}")
             os.makedirs(dst)
             target = os.path.join(dst, os.path.basename(member))
-            src = zipfile.ZipFile(f).open(member) if f.lower().endswith(".zip") else gzip.open(f, "rb")
+            if f.lower().endswith(".zip"):
+                z = zipfile.ZipFile(f)
+                why = zip_problem(z, [member], max_bytes=ZIP_MAX_BYTES)
+                if why:
+                    emit({"status": "error", "route": "manual_download", "message": f"{os.path.basename(f)}: {why}"}, 2)
+                src = z.open(member)
+            else:
+                src = gzip.open(f, "rb")
             with src, open(target, "wb") as o:
-                shutil.copyfileobj(src, o)
+                n = 0                                    # a .gz declares no size: stop at the same cap
+                while (b := src.read(1 << 20)):
+                    n += len(b)
+                    if n > ZIP_MAX_BYTES:
+                        o.close()
+                        os.remove(target)
+                        emit({"status": "error", "route": "manual_download", "message":
+                              f"{os.path.basename(f)} unpacks to more than {ZIP_MAX_BYTES >> 30} GiB: not read"}, 2)
+                    o.write(b)
             found[k] = target
     if not found:
         emit({"status": "error", "route": "fix_spec",

@@ -131,6 +131,27 @@ class TestOpm(PackTest):
         self.assertEqual(rows[3]["separation_category"], "RETIREMENT - VOLUNTARY")
         self.assertEqual(rows[5]["annualized_adjusted_basic_pay"], "")      # null in the Parquet original
 
+    def test_ingest_refuses_a_zip_that_unpacks_too_large(self):
+        # an uploaded ZIP is unpacked to disk: one that declares 24 GiB (a zip bomb) is refused before extraction
+        import struct
+        import zipfile
+        sp, out = self.write_spec(SPEC)
+        p = os.path.join(self.tmp.name, "upload.zip")
+        with zipfile.ZipFile(p, "w") as z:
+            for i in range(6):
+                z.writestr(f"separations_20260{i}_1.csv", "a\n1\n")
+        data = bytearray(open(p, "rb").read())
+        i = data.find(b"PK\x01\x02")
+        while i >= 0:                                  # each central directory entry: uncompressed size ~4 GiB
+            struct.pack_into("<I", data, i + 24, 0xFFFFFFF0)
+            i = data.find(b"PK\x01\x02", i + 4)
+        open(p, "wb").write(bytes(data))
+        code, r = self.cli(sp, "--out", out, "--ingest", p, env=self.env)
+        self.assertEqual(code, 2, r)
+        self.assertIn("unpacks to", r["message"])
+        ing = os.path.join(out, "data", "opm", "_ingest")
+        self.assertFalse(os.path.exists(ing) and any(fs for _, _, fs in os.walk(ing)))
+
     @unittest.skipUnless(has_parquet(), "no Parquet engine installed")
     def test_ingest_prebuilt_folder(self):
         code, r, out = self.fetch(SPEC, env=self.env)

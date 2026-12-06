@@ -1219,6 +1219,27 @@ class TestSpreadsheetRecords(unittest.TestCase):
         with self.assertRaises(DataError):
             gr._records({"records": "$zip:*.json"}, self.R(buf.getvalue()))
 
+    def test_zip_that_unpacks_too_large_or_too_many_members_is_refused(self):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a.csv", "k,v\n" + "x,1\n" * 5000)          # 20 KB that compresses to almost nothing
+            z.writestr("b.csv", "k,v\ny,2\n")
+        body = buf.getvalue()
+        self.assertEqual(len(gr._records({"records": "$zip:*.csv"}, self.R(body))), 5001)
+        with mock.patch.object(gr, "ZIP_MAX_BYTES", 10_000):
+            with self.assertRaises(DataError) as e:
+                gr._records({"records": "$zip:*.csv"}, self.R(body))
+            self.assertIn("unpacks to", str(e.exception))
+            self.assertEqual(gr._records({"records": "$zip:b.csv"}, self.R(body)), [{"k": "y", "v": "2"}])
+        with mock.patch.object(gr, "ZIP_MAX_MEMBERS", 1):
+            with self.assertRaises(DataError) as e:
+                gr._records({"records": "$zip:b.csv"}, self.R(body))
+            self.assertIn("members", str(e.exception))
+            with self.assertRaises(DataError):
+                gr.xlsx_sheets(xlsx_bytes({"S": [["k"], ["a"]]}))
+
     def test_spec_sets_sheet_and_header_row_and_they_are_not_sent(self):
         ep = {"path": "/f.xlsx", "records": "$xlsx", "params": {"sheet": {"in": "records"},
                                                                 "header_row": {"in": "records"}}}
