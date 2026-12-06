@@ -574,6 +574,18 @@ class TestFactFmt(unittest.TestCase):
         self.assertEqual(fv(31422.5, "from_billions:dollars_t:1"), "$31.4 trillion")
         self.assertEqual(fv(159044, "from_thousands:millions:1"), "159.0 million")
         self.assertEqual(fv(-970065, "signed:from_millions:dollars_b:1"), "-$970.1 billion")
+        # a tie after scaling rounds half up like every other format (in binary 0.00245 * 1000 = 2.4499999...)
+        self.assertEqual(fv(0.00245, "from_thousands:num:1"), "2.5")
+        self.assertEqual(fv(0.00565, "from_thousands:num:1"), "5.7")
+        self.assertEqual(fv(-0.00245, "signed:from_thousands:num:1"), "-2.5")
+
+    def test_scaled_ties_agree_with_decimal_half_up(self):
+        from decimal import ROUND_HALF_UP, Decimal
+        for i in range(1, 20000):
+            v = float(f"{i / 10000 + 0.00005:.5f}")
+            want = Decimal(repr(v)) * 1000
+            want = f"{float(want.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)):,.1f}"
+            self.assertEqual(fv(v, "from_thousands:num:1"), want, v)
 
     def test_unknown_formats_raise(self):
         for bad in ("pcnt:1", "pct:1:xyz", "signed", "pct:a"):

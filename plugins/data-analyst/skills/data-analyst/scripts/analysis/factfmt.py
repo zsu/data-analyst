@@ -140,7 +140,8 @@ def format_value(value, fmt: str = "raw", mode: str = "report") -> str:
             return ("+" if v > 0 else "-" if v < 0 else "") + body
         if head == "abs":
             return format_value(abs(v), rest, mode)
-        return format_value(v * FROM_SCALES[head], rest, mode)
+        # scale in decimal: in binary 0.00245 * 1000 is 2.4499999999999997, which would round half down
+        return format_value(float(Decimal(repr(v)) * Decimal(int(FROM_SCALES[head]))), rest, mode)
     if kind == "raw":
         return _raw(abs(float(value)) if absolute else value)
     v = float(value)
