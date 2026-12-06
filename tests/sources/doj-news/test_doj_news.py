@@ -138,7 +138,7 @@ class TestDojNews(PackTest):
         self.assertTrue(rows and all(x["date_iso"] >= "2023-10-05" for x in rows))
         self.assertEqual([x["date"] for x in rows], sorted((x["date"] for x in rows), reverse=True))
         self.assertNotIn("created", rows[0])
-        self.assertTrue(any("came back twice" in n for n in notes), notes)
+        self.assertTrue(any("came back twice" in n and ad.gr.INCOMPLETE in n for n in notes), notes)
         self.assertEqual(len(sent), 3)        # page 2 lies past `since`, within the margin: read for early postings
 
     def test_bad_since_is_fix_spec(self):

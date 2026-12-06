@@ -1525,6 +1525,31 @@ class TestUnstablePaging(unittest.TestCase):
         tables, notes = self.run_pages(None)
         self.assertEqual(len(tables["items"]), 7)
         self.assertFalse(any("twice" in n for n in notes))
+        self.assertFalse(any(gr.INCOMPLETE in n for n in notes), notes)
+
+    def test_repeats_mark_the_table_incomplete(self):
+        # rows may be missing: fetch.py must report the table partial, not ok
+        _, notes = self.run_pages("id")
+        self.assertTrue(any(n.startswith("items" + gr.INCOMPLETE) and "came back twice" in n for n in notes), notes)
+
+    def test_short_page_below_the_reported_total_is_incomplete(self):
+        """A server that caps pages below the size asked returns a short first page: the loop ends, but the API's
+        total says more rows match. The table must be marked incomplete, never passed off as complete."""
+        eps = {"base_url": "https://example.gov", "endpoints": {"q": {
+            "path": "/items", "records": "results", "total": "total",
+            "paging": {"type": "offset", "limit_param": "limit", "offset_param": "offset", "size": 5}}}}
+        P = {"id": "t", "title": "T", "auth": {"required": "none", "placement": "none"}, "limits": {},
+             "routes": {"api": {"base": "https://example.gov"}}}
+        pack = Pack("t", "", P, eps, None)
+        with tempfile.TemporaryDirectory() as t:
+            json.dump({"GET https://example.gov/items?limit=5&offset=0": "p1.json"},
+                      open(os.path.join(t, "index.json"), "w"))
+            json.dump({"total": 9, "results": [{"id": "a"}, {"id": "b"}, {"id": "c"}]},
+                      open(os.path.join(t, "p1.json"), "w"))
+            with mock.patch.dict(os.environ, {"DATA_ANALYST_FIXTURES": t}):
+                tables, notes = gr.fetch(pack, {"requests": [{"name": "items", "endpoint": "q"}]})
+        self.assertEqual(len(tables["items"]), 3)
+        self.assertTrue(any(n.startswith("items" + gr.INCOMPLETE) and "reports 9" in n for n in notes), notes)
 
 
 class TestAltUploadNames(unittest.TestCase):

@@ -42,6 +42,9 @@ class TestCfpb(PackTest):
         self.assertEqual([x["period"] for x in q], ["2025-Q1", "2025-Q2", "2025-Q3", "2025-Q4"])
         self.assertEqual(sum(int(x["complaints"]) for x in q), 19)
         self.assertTrue(any("of 19 matching" in n for n in r["notes"]), r["notes"])
+        # 4 of 19 complaints: a cut table is partial (status and problems), not reported as complete
+        self.assertEqual(r["status"], "partial", r)
+        self.assertTrue(any("wy_student_latest" in n for n in r["truncated"]), r)
 
     def test_periods(self):
         from core import packs

@@ -77,6 +77,12 @@ from core.http import Client, DataError
 INCOMPLETE = ": incomplete:"
 
 
+def incomplete_note(name: str, why: str) -> str:
+    """A fetch note that marks table `name` incomplete (fetch.py then reports status partial and lists it under
+    problems). Every note that says rows are missing must be built here: the status never depends on wording."""
+    return f"{name}{INCOMPLETE} {why}"
+
+
 def dig(obj, path: str):
     if path in ("", None):
         return obj
@@ -541,8 +547,12 @@ def fetch_request(client: Client, ep: dict, params: dict, max_rows: int | None =
             if not next_url:
                 break
         if meta["pages"] >= int(pg.get("max_pages", 1000)):
-            meta["truncated"] = True
+            meta["truncated"] = meta["max_pages"] = True
             break
+    if not meta["truncated"] and meta["total"] and len(rows) < min(meta["total"], limit) and kind != "none":
+        # the API says more rows match than came back: a server-side page cap below `size`, or a page that ended
+        # the loop early. Never report such a table as complete.
+        meta["short"] = True
     return _clean(rows, ep), meta
 
 
@@ -562,10 +572,12 @@ def dedupe_pages(rows: list[dict], ep: dict, meta: dict, name: str) -> tuple[lis
     if len(out) == len(rows):
         return rows, None
     gap = len(rows) - len(out)
-    return out, (f"{name}: {gap:,} row(s) came back twice across page boundaries (same {col}), so the source's "
-                 f"order shifted while paging and about as many rows may be missing; the repeats were dropped "
-                 f"({len(out):,} rows kept" + (f" of {meta['total']:,}" if meta.get("total") else "") +
-                 "). Sort by a unique field (or narrow the request to one page) and fetch again (--force).")
+    return out, incomplete_note(name, f"{gap:,} row(s) came back twice across page boundaries (same {col}), so the "
+                                f"source's order shifted while paging and about as many rows may be missing; the "
+                                f"repeats were dropped ({len(out):,} rows kept"
+                                + (f" of {meta['total']:,}" if meta.get("total") else "") +
+                                "). Sort by a unique field (or narrow the request to one page) and fetch again "
+                                "(--force).")
 
 
 def _fetch_patiently(c: Client, ep: dict, params: dict, max_rows, waits=(20, 60)):
@@ -666,6 +678,15 @@ def fetch(pack, spec: dict, client: Client | None = None) -> tuple[dict, list[st
             notes.append(f"{r['name']}{INCOMPLETE} stopped at {len(rows):,} rows: page {meta['pages']} repeated the page "
                          "before it (the API ignored the paging parameter), so later rows may be missing. Narrow the "
                          "request so it fits one page.")
+        elif meta.get("max_pages"):
+            notes.append(f"{r['name']}: stopped at {len(rows):,} rows after {meta['pages']:,} pages (the endpoint's "
+                         "max_pages); the source has more" + (f" ({meta['total']:,} in total)" if meta["total"] else "")
+                         + ". Narrow the filter.")
+        elif meta.get("short"):
+            notes.append(incomplete_note(r["name"], f"{len(rows):,} rows came back but the API reports "
+                                         f"{meta['total']:,} matching; paging ended early (the server may cap pages "
+                                         "below the size asked). Narrow the request so it fits one page, or fetch "
+                                         "again (--force)."))
         elif meta["truncated"]:
             tn = ep.get("truncated_note") or {}
             k = tn.get("when_default")      # the note describes the pack's own order: only when it was sent

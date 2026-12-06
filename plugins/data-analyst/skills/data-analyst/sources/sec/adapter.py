@@ -313,13 +313,18 @@ def fetch(spec, pack, route):
                 q = {k: params[k] for k in ("q", "forms", "startdt", "enddt", "ciks") if params.get(k)}
                 rows, total = _efts_all(c, q, limit)
                 if total and total > len(rows):
-                    notes.append(f"{name}: {len(rows):,} of {total:,}{'+' if total >= 10000 else ''} matching documents; "
-                                 "narrow the dates or forms (the index returns at most 10,000).")
+                    notes.append(gr.incomplete_note(name, f"{len(rows):,} of {total:,}{'+' if total >= 10000 else ''} "
+                                                    "matching documents; narrow the dates or forms (the index returns "
+                                                    "at most 10,000)."))
             elif kind == "insider_filings":
                 cik = resolve_cik(c, params)
                 q = {"forms": params.get("forms") or "4", "ciks": cik}
                 q.update({k: params[k] for k in ("startdt", "enddt") if params.get(k)})
                 docs, total = _efts_all(c, q, limit)
+                if total and total > len(docs):
+                    notes.append(gr.incomplete_note(name, f"{len(docs):,} of {total:,}{'+' if total >= 10000 else ''} "
+                                                    "matching filings (max_rows, or the index's 10,000 limit); narrow "
+                                                    "the dates or forms."))
                 rows = []
                 for x in docs:
                     cks, names = x["ciks"].split("; "), x["display_names"].split("; ")

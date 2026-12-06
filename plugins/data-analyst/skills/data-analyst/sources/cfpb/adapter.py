@@ -200,8 +200,8 @@ def fetch(spec, pack, route):
         if kind == "complaints":
             rows, total = _complaints(c, params, r.get("max_rows"))
             if total and total > len(rows):
-                notes.append(f"{name}: {len(rows):,} of {total:,} matching complaints (max_rows); use aggregations or "
-                             "trends for counts, or narrow the filters.")
+                notes.append(gr.incomplete_note(name, f"{len(rows):,} of {total:,} matching complaints (max_rows); use "
+                                                "aggregations or trends for counts, or narrow the filters."))
         elif kind == "aggregations":
             data = c.get_json("/", {**_q(params), "size": 0})
             rows = _buckets(data, params["agg"], str(params.get("sub")).lower() == "true")

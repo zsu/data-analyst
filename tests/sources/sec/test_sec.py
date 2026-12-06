@@ -68,6 +68,23 @@ class TestSec(PackTest):
         self.assertEqual(f4[0]["insider"], "WAGNER SUSAN")
         self.assertTrue(all(x["form"] == "4" for x in f4))
 
+    def test_insider_filings_cut_is_incomplete(self):
+        """The full-text index found more filings than came back (max_rows or its 10,000 limit): the table is
+        marked incomplete, not passed off as every filing."""
+        from unittest import mock
+        from core import generic_rest as gr, packs
+        pack = packs.load("sec")
+        ad = pack.adapter
+        doc = {"adsh": "0000000000-25-000001", "form": "4", "file_date": "2025-02-01", "period_ending": "",
+               "ciks": "0000320193; 0000000001", "display_names": "APPLE INC (CIK 0000320193); DOE JANE (CIK 0000000001)"}
+        spec = {"requests": [{"name": "f4", "endpoint": "insider_filings", "max_rows": 2,
+                              "params": {"cik": "320193"}}]}
+        with mock.patch.object(ad, "_efts_all", return_value=([doc, dict(doc, adsh="0000000000-25-000002")], 57)), \
+                mock.patch.object(ad, "resolve_cik", return_value="0000320193"):
+            tables, notes = ad.fetch(spec, pack, "api")
+        self.assertEqual(len(tables["f4"]), 2)
+        self.assertTrue(any(n.startswith("f4" + gr.INCOMPLETE) and "2 of 57" in n for n in notes), notes)
+
     def test_user_agent_never_github(self):
         from core import packs
         ad = packs.load("sec").adapter

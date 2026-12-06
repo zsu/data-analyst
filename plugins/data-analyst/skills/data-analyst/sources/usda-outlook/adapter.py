@@ -344,7 +344,7 @@ def fetch_wasde(site: Site, r: dict, p: dict, max_rows: int) -> tuple[list[dict]
                 missing.append(f"{ym}: {WASDE_GAPS.get(ym, 'no CSV at ' + WASDE_CSV.format(ym=ym) + ' (HTTP 404)')}")
                 continue
             rows += wasde_filter(got, p)
-            if len(rows) >= max_rows:
+            if len(rows) > max_rows:            # past the cap (not at it): the note below then says rows were cut
                 break
         if missing and len(missing) == len(months):
             raise DataError(f"request {r['name']!r}: no WASDE CSV for {', '.join(months)} ({'; '.join(missing)}). "

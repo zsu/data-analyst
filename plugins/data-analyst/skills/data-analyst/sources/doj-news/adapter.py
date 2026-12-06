@@ -198,9 +198,10 @@ def fetch(spec, pack, route):
                     x.pop("created", None)
                     x.pop("created_iso", None)
             if repeats:
-                notes.append(f"{r['name']}: {repeats:,} release(s) came back twice while paging (a release posted "
-                             "or removed during the fetch shifts the pages); the repeats were dropped, and about as "
-                             "many may be missing. Fetch again (--force) if the count matters.")
+                notes.append(gr.incomplete_note(r["name"], f"{repeats:,} release(s) came back twice while paging (a "
+                                                "release posted or removed during the fetch shifts the pages); the "
+                                                "repeats were dropped, and about as many may be missing. Fetch again "
+                                                "(--force) if the count matters."))
             if stopped == "max_rows":
                 notes.append(f"{r['name']}: stopped at {len(rows):,} rows (max_rows); the source has more"
                              + (f" (the API reports {total:,} records for the title/day filter)" if total else "")
@@ -208,10 +209,11 @@ def fetch(spec, pack, route):
                                 "so releases near the cut can differ from a cut by date" if by_date else "")
                              + ". Narrow the filter or raise max_rows.")
             elif stopped == "pages":
-                notes.append(f"{r['name']}: stopped after scanning {MAX_PAGES * size:,} records newest first"
-                             + (f" (by posting time, reading {CREATED_MARGIN_DAYS} days of postings past `since`)"
-                                if by_date and since else "")
-                             + "; older matches were not reached. Narrow the title filter or the date range.")
+                notes.append(gr.incomplete_note(r["name"], f"stopped after scanning {MAX_PAGES * size:,} records newest "
+                                                "first" + (f" (by posting time, reading {CREATED_MARGIN_DAYS} days of "
+                                                           "postings past `since`)" if by_date and since else "")
+                                                + "; older matches were not reached. Narrow the title filter or the "
+                                                "date range."))
         if not rows and not r.get("allow_empty"):
             raise gr.DataError(f"request {r['name']!r} returned no rows: check the title words and dates "
                                "(see source.md)", kind="bad_request")
