@@ -35,6 +35,14 @@ GAS_MONTHLY = {"description": "U.S. regular gasoline, monthly 2024",
 XLS = "EMM_EPMR_PTE_NUS_DPGm.xls"
 
 
+def has_xlrd() -> bool:
+    try:
+        import xlrd  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 class TestEia(PackTest):
     source = "eia"
     sample_spec = SPEC
@@ -119,6 +127,7 @@ class TestEia(PackTest):
     # its 2024 values equal the API's (3.075, 3.212, 3.426 for 2024-01..03, checked the same day). doc_429.json is
     # api.data.gov's documented OVER_RATE_LIMIT body, served with HTTP 429 for the monthly gasoline request.
 
+    @unittest.skipUnless(has_xlrd(), "xlrd is not installed (it reads the keyless .xls file)")
     def test_check_without_key_lists_the_keyless_file(self):
         code, r = self.check(GAS_MONTHLY)
         self.assertEqual((code, r["route"]), (0, "api"), r)
@@ -131,6 +140,7 @@ class TestEia(PackTest):
         code, r = self.check(SPEC)
         self.assertNotIn("keyless_file", r)
 
+    @unittest.skipUnless(has_xlrd(), "xlrd is not installed (it reads the keyless .xls file)")
     def test_demo_key_429_offers_the_keyless_file(self):
         """Eval gas-tax-elasticity-choice: DEMO_KEY was spent (HTTP 429) and the run stopped with no data."""
         sp, out = self.write_spec(GAS_MONTHLY)
@@ -147,6 +157,7 @@ class TestEia(PackTest):
         code, r, out = self.fetch(SPEC)
         self.assertIn("EIA Open Data API v2 (api.eia.gov)", r["citation"])
 
+    @unittest.skipUnless(has_xlrd(), "xlrd is not installed (it reads the keyless .xls file)")
     def test_ingest_keyless_file(self):
         import shutil
         sp, out = self.write_spec(GAS_MONTHLY)

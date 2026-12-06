@@ -64,6 +64,7 @@ class TestOpm(PackTest):
         with open(os.path.join(out, "data", "opm", f"{name}.csv"), encoding="utf-8") as f:
             return list(csv.DictReader(f))
 
+    @unittest.skipUnless(has_parquet(), "no Parquet engine installed (--check then routes to install_deps)")
     def test_check_api(self):
         code, r = self.check(SPEC, env=self.env)
         self.assertEqual(code, 0, r)
