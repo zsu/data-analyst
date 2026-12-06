@@ -1127,6 +1127,36 @@ class TestSpreadsheetRecords(unittest.TestCase):
             gr._records({"records": "$xlsx", "sheet": "Table 9"}, self.R(body))
         self.assertIn("Table 1", str(e.exception))
 
+    def test_header_row_counts_sheet_rows_when_the_file_omits_blank_ones(self):
+        """Writers leave empty rows out of the XML: row r="4" is the fourth sheet row even when rows 2-3 are not
+        written, and header_row (as the spreadsheet shows it) must find it. A cell without r follows the one
+        before it."""
+        import io
+        import zipfile
+        sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                 '<row r="1"><c r="A1" t="inlineStr"><is><t>Table 1. Title</t></is></c></row>'
+                 '<row r="4"><c r="A4" t="inlineStr"><is><t>year</t></is></c>'
+                 '<c t="inlineStr"><is><t>value</t></is></c></row>'
+                 '<row r="5"><c r="A5"><v>2024</v></c><c r="C5"><v>7</v></c></row>'
+                 '</sheetData></worksheet>')
+        wb = ('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.'
+              'openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/>'
+              '</sheets></workbook>')
+        rels = ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+                'Id="rId1" Target="worksheets/sheet1.xml" Type="x"/></Relationships>')
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("xl/workbook.xml", wb)
+            z.writestr("xl/_rels/workbook.xml.rels", rels)
+            z.writestr("xl/worksheets/sheet1.xml", sheet)
+        grid = gr.xlsx_sheets(buf.getvalue())["S"]
+        self.assertEqual(grid[3], ["year", "value"])          # sheet row 4, and B4 by position
+        self.assertEqual(grid[4], ["2024", None, "7"])        # C5 stays in column C
+        self.assertEqual(gr._records({"records": "$xlsx", "header_row": 4}, self.R(buf.getvalue())),
+                         [{"year": "2024", "value": None, "col3": "7"}])
+        with self.assertRaises(DataError):                    # row 2 is empty: no invented col1, col2 names
+            gr._records({"records": "$xlsx", "header_row": 2}, self.R(buf.getvalue()))
+
     def test_zip_members_are_stacked_in_name_order(self):
         import io
         import zipfile

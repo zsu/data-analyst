@@ -321,11 +321,20 @@ def xlsx_sheets(src, only: set[str] | None = None) -> dict[str, list[list]]:
         tgt = tgt if tgt.startswith("xl/") else "xl/" + tgt
         rows = []
         for row in ET.fromstring(z.read(tgt)).iter(f"{{{ns['m']}}}row"):
-            vals = {}
+            # a row sits at its own number (r="4"): writers omit empty rows, and header_row counts sheet rows
+            rn = row.get("r")
+            if rn and rn.isdigit():
+                rows += [[] for _ in range(int(rn) - 1 - len(rows))]
+            vals, nxt = {}, 1
             for c in row.findall("m:c", ns):
-                col = 0
-                for ch in re.match(r"[A-Z]+", c.get("r", "A")).group(0):
-                    col = col * 26 + ord(ch) - 64
+                ref = re.match(r"[A-Z]+", c.get("r") or "")
+                if ref:                                   # a cell sits at its own column (r="C4")
+                    col = 0
+                    for ch in ref.group(0):
+                        col = col * 26 + ord(ch) - 64
+                else:                                     # no r: the cell after the previous one (ECMA-376)
+                    col = nxt
+                nxt = col + 1
                 v, typ = c.find("m:v", ns), c.get("t")
                 if typ == "s" and v is not None:
                     val = shared[int(v.text)]
@@ -388,6 +397,10 @@ def grid_records(ep: dict, sheets: dict[str, list[list]]) -> list[dict]:
     hr = int(ep.get("header_row", 1)) - 1
     if len(grid) <= hr:
         return []
+    if not any(v not in (None, "") for v in grid[hr]):
+        # an empty header row names nothing: the header is on another row (never invent col1, col2 ... names)
+        raise DataError(f"header_row {hr + 1} of the sheet is empty; the column names are on another row (set "
+                        "header_row to the row number the spreadsheet shows for them)", kind="api")
     head, seen = [], set()
     for i, h in enumerate(grid[hr]):
         name = " ".join(str(h).split()) if h not in (None, "") else f"col{i + 1}"
