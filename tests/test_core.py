@@ -1274,6 +1274,28 @@ class TestPackage(unittest.TestCase):
             self.assertEqual(open(os.path.join(d, "priv.csv"), encoding="utf-8").read().strip(), "number,type")
             self.assertEqual(open(os.path.join(d, "other.csv"), encoding="utf-8").read().strip(), "no_rows")
 
+    def test_table_and_raw_names_cannot_leave_the_data_folder(self):
+        # --ingest skips the spec check, and a request name becomes <name>.csv in data/<source>/
+        from core import packs
+        pack = packs.load("congress")
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "out")
+            for tables, raw in (({"../../escaped": [{"a": 1}]}, None), ({os.path.join(t, "abs"): [{"a": 1}]}, None),
+                                ({"ok": [{"a": 1}]}, {"../escaped.json": b"{}"}), ({"ok": [{"a": 1}]}, {"..": b""})):
+                with self.assertRaises(ValueError):
+                    package.write(out, pack, tables, {"requests": []}, "api", raw=raw)
+            self.assertEqual(sorted(os.listdir(t)), [])            # nothing written anywhere
+            package.write(out, pack, {"laws_2": [{"a": 1}]}, {"requests": []}, "api", raw={"laws_2.page-1.json": b"{}"})
+            self.assertTrue(os.path.exists(os.path.join(out, "data", "congress", "raw", "laws_2.page-1.json")))
+            spec = os.path.join(t, "spec.json")
+            json.dump({"requests": [{"name": "../../escaped", "endpoint": "monthly"}]}, open(spec, "w"))
+            up = os.path.join(t, "upload.csv")
+            open(up, "w").write("a\n1\n")
+            code, res = testkit.run(["--source", "va", spec, "--out", out, "--ingest", up])
+            self.assertNotEqual(code, 0)
+            self.assertIn("letters, digits", res.get("message", ""), res)
+            self.assertFalse(os.path.exists(os.path.join(t, "escaped.csv")))
+
     def test_second_fetch_keeps_earlier_provenance(self):
         from core import packs
         pack = packs.load("congress")

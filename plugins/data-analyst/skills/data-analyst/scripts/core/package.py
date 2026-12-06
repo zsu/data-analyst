@@ -156,10 +156,24 @@ def sha256(path: str) -> str:
     return h.hexdigest()
 
 
+TABLE_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")          # a table name is its CSV file's name: never a path
+RAW_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")  # a file name in raw/, no folder part
+
+
+def check_names(tables: dict, raw: dict | None = None) -> None:
+    """Refuse a table or raw file name that could write outside data/<source>/ (../x, /tmp/x, a\\b)."""
+    bad = [n for n in tables if not (isinstance(n, str) and TABLE_NAME_RE.fullmatch(n))]
+    bad += [n for n in raw or {} if not (isinstance(n, str) and RAW_NAME_RE.fullmatch(n)) or ".." in n]
+    if bad:
+        raise ValueError(f"table or raw file names must be letters, digits, _ or - (they name files in the data "
+                         f"folder): {bad!r}")
+
+
 def write(out: str, pack, tables: dict, spec: dict, route: str, acquired: str = "api",
           requests: list[dict] | None = None, raw: dict[str, bytes] | None = None, notes: list[str] | None = None,
           problems: list[str] | None = None, vintage: str = "", extra_readme: str = "") -> dict:
     P = pack.policy
+    check_names(tables, raw)
     d = data_dir(out, pack.id)
     os.makedirs(d, exist_ok=True)
     retrieved = datetime.now(timezone.utc).isoformat(timespec="seconds")

@@ -46,6 +46,7 @@ import hashlib
 import json
 import os
 import runpy
+import re
 import subprocess
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -325,6 +326,12 @@ def std_fetch(pack, spec, spec_path, out, env, force, route_name="api") -> dict:
 
 
 def std_ingest(pack, spec, out, paths) -> dict:
+    bad = [r.get("name") for r in spec.get("requests") or []
+           if not re.fullmatch(r"[A-Za-z0-9_\-]+", str(r.get("name") or ""))]
+    if bad:                                # --ingest skips the spec check: the names still become file names
+        emit({"status": "error", "source": pack.id, "route": "fix_spec",
+              "message": f"every request needs a name of letters, digits, _ or - (it names the CSV file): {bad!r}"},
+             routes.EXIT_SPEC)
     items = items_for(pack, spec)
     if not items:
         emit({"status": "error", "source": pack.id, "message": "this pack has no manual items; see source.md"}, 2)
