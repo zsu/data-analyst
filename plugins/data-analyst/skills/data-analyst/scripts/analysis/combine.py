@@ -188,6 +188,10 @@ def deflate(values: pd.Series, index: pd.Series, base=None) -> pd.Series:
         if base not in idx.index:
             raise ValueError(f"base period {base!r} is not in the index")
         idx = idx / idx.loc[base]
+    elif idx.dropna().median() > 20:
+        # an index published as 2017=100 (or 1982-84=100) used as given would divide by about 100
+        raise ValueError(f"deflate: the price index is around {idx.dropna().median():,.1f}, a level published with "
+                         "base 100: pass base=<period> to rebase it, or divide it by 100 first")
     common = values.index.intersection(idx.index)
     if len(common) < len(values.index):
         raise ValueError("the price index does not cover every period of the values")

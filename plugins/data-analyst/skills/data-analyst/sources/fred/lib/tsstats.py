@@ -179,7 +179,9 @@ def change(s: pd.Series, periods: int = 1, kind: str = "pct") -> pd.Series:
 
 
 def yoy(s: pd.Series, kind: str = "pct") -> pd.Series:
-    """Change from the same period a year earlier (12 months, 4 quarters ...)."""
+    """Change from the same period a year earlier (12 months, 4 quarters ...). Daily and weekly data use FRED's
+    own rule for its pc1 transformation (260 or 52 observations back), which holds only on the unbroken index
+    wide() returns: never drop the NaN rows of a daily or weekly series before calling it."""
     return change(s, PER_YEAR[infer_freq(s)], kind)
 
 
@@ -230,10 +232,24 @@ def rebase(s: pd.Series, base) -> pd.Series:
     return 100 * s / ref
 
 
+def _check_deflator(nominal: pd.Series, price: pd.Series, p: pd.Series) -> None:
+    """The price index must be at the nominal series' frequency and have a value on each of its dates: an annual
+    series (dated Jan 1) deflated with a monthly index would silently use January's price."""
+    fn, fp = infer_freq(nominal.dropna()), infer_freq(price.dropna())
+    if fn != fp:
+        raise ValueError(f"deflate: the nominal series is {fn} and the price index is {fp}: convert the index to the "
+                         "nominal series' frequency first (e.g. annual averages of a monthly CPI)")
+    gap = nominal.notna() & p.isna()
+    if gap.any():
+        raise ValueError(f"deflate: the price index has no value for {int(gap.sum())} date(s) of the nominal series "
+                         f"(first {pd.Timestamp(gap.index[gap.argmax()]).date()}): extend or align it first")
+
+
 def deflate(nominal: pd.Series, price: pd.Series, base) -> pd.Series:
     """Real values in dollars of the base date (or the mean of a (start, end) period) using a price index on
     the same dates (convert the index to the nominal series' frequency first)."""
     p = price.reindex(nominal.index)
+    _check_deflator(nominal, price, p)
     ref = (price.loc[pd.Timestamp(base[0]):pd.Timestamp(base[1])].mean() if isinstance(base, (tuple, list))
            else price.loc[pd.Timestamp(base)])
     return nominal * ref / p

@@ -165,6 +165,14 @@ class TestTreasury(PackTest):
 
 
 class TestTreasuryUnits(unittest.TestCase):
+    def test_yoy_never_compares_with_an_older_value_across_a_gap(self):
+        import pandas as pd
+        ts = load("treasury_tstats", os.path.join(PACK, "lib", "tstats.py"))
+        df = pd.DataFrame({"v": [100.0, None, 110.0, 121.0]})
+        self.assertEqual([round(x, 6) if x == x else None for x in ts.yoy(df, "v")], [None, None, None, 0.1])
+        g = pd.DataFrame({"k": ["a", "a", "b", "b"], "v": [1.0, 2.0, 10.0, 15.0]})
+        self.assertEqual(ts.yoy(g, "v", by=["k"]).tolist()[1::2], [1.0, 0.5])
+
     def test_split_filter_moves_unsafe_values_local(self):
         f = load("treasury_pack_fetch", os.path.join(PACK, "fetch.py"))
         api, local = f.split_filter({"record_date": {"gte": "2020-01-01"},

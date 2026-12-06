@@ -11,12 +11,22 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(ROOT, "plugins", "data-analyst", "skills", "data-analyst")
 sys.path.insert(0, os.path.join(SKILL, "scripts", "analysis"))
-from combine import align_check, pack_lib, to_fiscal  # noqa: E402
+from combine import align_check, deflate, pack_lib, to_fiscal  # noqa: E402
 
 
 def quiet(f, *a, **k):
     with redirect_stdout(io.StringIO()):
         return f(*a, **k)
+
+
+class TestDeflate(unittest.TestCase):
+    def test_an_index_published_at_base_100_is_not_used_as_a_ratio(self):
+        v = pd.Series([100.0, 110.0], index=[2023, 2024])
+        cpi = pd.Series([300.0, 310.0], index=[2023, 2024])
+        with self.assertRaises(ValueError):                    # would divide by about 300
+            deflate(v, cpi)
+        self.assertAlmostEqual(deflate(v, cpi, base=2024).loc[2023], 100.0 / (300 / 310))
+        self.assertAlmostEqual(deflate(v, cpi / 100).loc[2024], 110.0 / 3.1)
 
 
 class TestToFiscal(unittest.TestCase):

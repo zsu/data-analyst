@@ -406,6 +406,22 @@ class TestBlsInProcess(unittest.TestCase):
         self.assertEqual(tsstats.infer_freq(bi), "B")
         self.assertAlmostEqual(float(tsstats.yoy(bi).iloc[-1]), 112 / 106 - 1)
 
+    def test_tsstats_deflate_refuses_a_mismatched_index(self):
+        """Annual values on Jan 1 deflated with a monthly CPI would use January's price: refused, as is an index
+        with no value on a date of the nominal series."""
+        sys.path.insert(0, os.path.join(PACK, "lib"))
+        import tsstats
+        pd = tsstats.pd
+        cpi = pd.Series([100.0 + i for i in range(36)], pd.date_range("2022-01-01", periods=36, freq="MS"))
+        annual = pd.Series([50.0, 52.0, 54.0], pd.date_range("2022-01-01", periods=3, freq="YS"))
+        with self.assertRaises(ValueError):
+            tsstats.deflate(annual, cpi, "2024-01-01")
+        monthly = pd.Series(1000.0, cpi.index)
+        real = tsstats.deflate(monthly, cpi, "2024-12-01")
+        self.assertAlmostEqual(float(real.iloc[0]), 1000.0 * 135 / 100)
+        with self.assertRaises(ValueError):                    # the index stops before the nominal series
+            tsstats.deflate(monthly, cpi.iloc[:30], "2024-01-01")
+
     def test_catalog_youth_ids(self):
         # LNS14000036 is the 20-24 rate (data.bls.gov title, checked 2026-10-21); 16-24 is LNS14024887
         sys.path.insert(0, os.path.join(PACK, "lib"))

@@ -319,6 +319,14 @@ class TestFredUnits(unittest.TestCase):
         cls.ts = load("fred_tsstats", os.path.join("lib", "tsstats.py"))
         cls.fmt = load("factfmt", os.path.join("..", "..", "scripts", "analysis", "factfmt.py"))
 
+    def test_deflate_refuses_a_mismatched_index(self):
+        pd = self.ts.pd
+        cpi = pd.Series([100.0 + i for i in range(36)], pd.date_range("2022-01-01", periods=36, freq="MS"))
+        annual = pd.Series([50.0, 52.0, 54.0], pd.date_range("2022-01-01", periods=3, freq="YS"))
+        with self.assertRaises(ValueError):                    # annual on Jan 1 vs monthly CPI: January's price
+            self.ts.deflate(annual, cpi, "2024-01-01")
+        self.assertAlmostEqual(float(self.ts.deflate(pd.Series(10.0, cpi.index), cpi, "2023-01-01").iloc[0]), 11.2)
+
     def test_citation_uses_local_day(self):
         # an evening retrieval in the U.S. is already tomorrow in UTC [live 2026-10-22]
         from datetime import datetime, timezone

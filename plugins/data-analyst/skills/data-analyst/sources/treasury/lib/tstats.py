@@ -233,10 +233,10 @@ def decompose(base0: float, base1: float, rate0: float, rate1: float) -> dict:
 
 
 def yoy(df: pd.DataFrame, col: str, periods: int = 1, by: list[str] | None = None) -> pd.Series:
-    """Change from `periods` rows earlier (sorted input). For monthly data use periods=12."""
-    if by:
-        return df.groupby(by)[col].pct_change(periods)
-    return df[col].pct_change(periods)
+    """Change from `periods` rows earlier (sorted input). For monthly data use periods=12. A missing value gives
+    NaN, never a change from an older value (pandas before 3 forward-filled gaps in pct_change)."""
+    prev = df.groupby(by)[col].shift(periods) if by else df[col].shift(periods)
+    return df[col] / prev - 1
 
 
 # ---------------------------------------------------------------- context series (context.py)
