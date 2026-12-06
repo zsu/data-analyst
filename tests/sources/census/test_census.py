@@ -316,6 +316,16 @@ class TestCensus(PackTest):
         self.assertTrue(0 <= est < 1 and se >= 0)
         with self.assertRaises(ValueError):                     # no replicates in the CPS files
             pums.rep_se(pd.DataFrame({"PWSSWGT": [1.0]}), lambda d, w: 0.0, weight="PWSSWGT")
+        # ADJINC as the API returns it (the recorded 1.015250) is the factor itself, not 6 implied decimals
+        self.assertTrue((df["ADJINC"] == 1.01525).all())
+        inc = df[df["PINCP"] > 0].iloc[0]
+        got = pums.adjusted(df, "PINCP").loc[inc.name]
+        self.assertAlmostEqual(got, inc["PINCP"] * 1.01525, places=6)
+        # the PUMS CSV files write it with implied decimals: same dollars
+        csvlike = pd.DataFrame({"PINCP": [10000.0], "ADJINC": [1015250]})
+        self.assertAlmostEqual(pums.adjusted(csvlike, "PINCP").iloc[0], 10152.5, places=6)
+        with self.assertRaises(ValueError):                     # neither scale: refused, never guessed
+            pums.adjusted(pd.DataFrame({"PINCP": [1.0], "ADJINC": [101.5]}), "PINCP")
 
     def test_cps_asec_and_basic_keys_and_weights(self):
         code, r, out = self.fetch(MICRO, env=KEY)

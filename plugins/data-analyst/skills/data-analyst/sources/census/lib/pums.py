@@ -86,11 +86,28 @@ def rep_se(df: pd.DataFrame, estimator: Callable, weight: str = "PWGTP") -> tupl
     return float(x), float(np.sqrt(4.0 / r * np.sum((xr - x) ** 2)))
 
 
+def adjustment_factor(df: pd.DataFrame, factor: str = "ADJINC") -> pd.Series:
+    """ADJINC (or ADJHSG) as a multiplier near 1. The Census Data API returns the factor itself ("1.015250"); the
+    PUMS CSV files and the variable metadata write it with 6 implied decimal places ("1015250"). The scale is read
+    from the values, never assumed: anything that is neither is refused rather than guessed."""
+    f = pd.to_numeric(df[factor], errors="coerce")
+    med = f.dropna().median()
+    if pd.isna(med):
+        raise ValueError(f"{factor} has no numeric values")
+    if 0.5 <= med <= 2:
+        return f
+    if 500_000 <= med <= 2_000_000:
+        return f / 1_000_000
+    raise ValueError(f"{factor} values around {med:g} are neither the factor (about 1, as the API returns it) nor "
+                     "the factor with 6 implied decimals (about 1,000,000, as the PUMS CSV files store it)")
+
+
 def adjusted(df: pd.DataFrame, col: str, factor: str = "ADJINC") -> pd.Series:
-    """An ACS dollar amount in the survey year's dollars: value * ADJINC / 1,000,000 (housing costs: ADJHSG).
-    Census's published ACS dollar tables use the same factor. Codes below zero that mean N/A or a loss are left
-    to the caller (see the codebook: PINCP -19999 = N/A, under 15)."""
-    return df[col] * df[factor] / 1_000_000
+    """An ACS dollar amount in the survey year's dollars: value * the adjustment factor (housing costs: ADJHSG),
+    whichever way the file writes the factor (adjustment_factor). Census's published ACS dollar tables use the
+    same factor. Codes below zero that mean N/A or a loss are left to the caller (see the codebook: PINCP
+    -19999 = N/A, under 15)."""
+    return df[col] * adjustment_factor(df, factor)
 
 
 def civilian_noninst(df: pd.DataFrame) -> pd.Series:

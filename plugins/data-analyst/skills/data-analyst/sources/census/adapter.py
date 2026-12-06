@@ -236,8 +236,9 @@ def micro_plan(ds: str, params: dict, meta: dict | None = None, absent: set | fr
             if f in label and f not in user and f not in adj:
                 adj.append(f)
     if adj:
-        notes.append(f"added {', '.join(adj)}: the dollar variables say to multiply by it (value * {adj[0]} / "
-                     "1,000,000 gives the survey year's dollars)")
+        notes.append(f"added {', '.join(adj)}: the dollar variables say to multiply by it (the API returns the "
+                     f"factor itself, e.g. 1.015250, so value * {adj[0]} gives the survey year's dollars; the PUMS CSV "
+                     "files write it with 6 implied decimals; pums.adjusted reads either)")
     reps = _replicate_sets(kind, p.get("replicates"))
     asec_reps = kind == "cps_asec" and p.get("replicates") not in (None, False, "", "false", "False", "none")
     year = dataset_year(str(ds).strip("/"))

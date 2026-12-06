@@ -203,7 +203,9 @@ Find others: `fetch.py --source census --search "median household income"` (late
     (`pums.civilian_noninst`: RELSHIPP 37 is the institutionalized group quarters population, ESR 4-5 armed
     forces). Codes below zero or 0 often mean N/A (PINCP -19999 under 15, ESR 0 under 16): read the codebook.
   - Dollars: ACS amounts need ADJINC (ADJHSG for housing costs), which the pack adds when a dollar variable asks
-    for it: value * ADJINC / 1,000,000 is in the survey year's dollars, as the published tables are. PUMS is a
+    for it. The API returns the factor itself (1.015250); the PUMS CSV files and the variable metadata write it
+    with 6 implied decimals (1015250). `pums.adjusted(df, "PINCP")` reads either and gives the survey year's
+    dollars, as the published tables are. PUMS is a
     subsample of the full ACS: a PUMS figure differs slightly from the published table (inside its MOE);
     publish your figure as your own calculation and benchmark it against the table.
   - CPS: ASEC income, poverty (PERLIS) and full-year insurance (COV) refer to the previous calendar year; NOW_COV
