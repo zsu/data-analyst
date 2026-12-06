@@ -182,6 +182,11 @@ def _codes(sel) -> list[str]:
     raise ValueError(f"Bad case selection {sel!r}: use a list of codes or {{'min':..,'max':..}}")
 
 
+# An IPUMS collection id (usa, cps, ipumsi, nhgis ...). It is written into the download scripts the user runs on
+# their own computer, so nothing else may get through: a quote or $( ) there would run as code.
+COLLECTION_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
 def spec_problems(spec: dict) -> list[str]:
     """What is wrong with spec.json before anything is sent (route fix_spec)."""
     bad = []
@@ -189,6 +194,9 @@ def spec_problems(spec: dict) -> list[str]:
         return ["spec.json must be a JSON object"]
     if not isinstance(spec.get("collection"), str) or not spec.get("collection"):
         bad.append('"collection" is required (usa, cps, ipumsi, atus, nhis, meps, ...)')
+    elif not COLLECTION_RE.fullmatch(spec["collection"]):
+        bad.append(f'"collection" {spec["collection"]!r} is not a collection name (lowercase letters, digits and _: '
+                   'usa, cps, ipumsi, atus, nhis, meps, ...)')
     for k in ("samples", "variables"):
         if not isinstance(spec.get(k), list) or not spec.get(k):
             bad.append(f'"{k}" must be a non-empty list')
@@ -891,6 +899,8 @@ def write_download_scripts(d: str, collection: str, body: dict, number=None) -> 
     the data file and DDI. Returns {"bash": path, "powershell": path}, or {} when the templates in
     assets/ are missing (the bundle still has the website and curl steps).
     """
+    if not COLLECTION_RE.fullmatch(str(collection)):
+        raise ValueError(f"not an IPUMS collection name: {collection!r}")
     spec = json.dumps(body, indent=2)          # ASCII only: safe in a heredoc and in PowerShell 5.1
     # names the script's saved-number file, so a file left by another extract in the same folder is ignored
     spec_id = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:10]
@@ -1187,6 +1197,8 @@ def main():
 
         if a.resume:
             collection, num = a.resume.split(":")
+            if not COLLECTION_RE.fullmatch(collection):
+                ap.error(f"--resume {a.resume!r}: expected <collection>:<number>, e.g. usa:12")
             number = int(num)
             spec_file = os.path.join(data_dir(a.out), "extract_spec.json")
             spec, body = {}, None

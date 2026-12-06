@@ -224,6 +224,21 @@ class TestIpums(PackTest):
         self.assertIn("bash download_ipums.sh", doc)
         self.assertIn("built in", doc)
 
+    def test_collection_cannot_inject_code_into_the_download_scripts(self):
+        """The collection is written into scripts the user runs on their own computer: a value that could break
+        out of its quotes ($(...), a quote, a newline) is refused before any script is written."""
+        for bad in ('usa$(touch /tmp/pwned)', "usa'; Remove-Item x; '", "usa\nrm -rf ~", "USA", ""):
+            spec = dict(SPEC, collection=bad)
+            sp, out = self.write_spec(spec)
+            code, r = self.cli(sp, "--out", out, "--manual-bundle")
+            self.assertNotEqual(code, 0, r)
+            self.assertEqual(r.get("route"), "fix_spec", r)
+            self.assertFalse(os.path.exists(os.path.join(out, "manual_download", "ipums", "download_ipums.sh")))
+        from testkit import load_pack_module
+        f = load_pack_module("ipums", "fetch.py")
+        with self.assertRaises(ValueError):
+            f.write_download_scripts(self.tmp.name, "usa$(id)", {"samples": {}})
+
     def test_policy_microdata_rules(self):
         from core import policy
         p = policy.load(self.pack_dir)

@@ -16,7 +16,7 @@
 # Get a key at https://account.ipums.org/api_keys (the account must be registered for @COLLECTION_UPPER@).
 set -euo pipefail
 
-COLLECTION="@COLLECTION@"
+COLLECTION='@COLLECTION@'
 BAKED_NUMBER="@NUMBER@"
 SPEC_ID="@SPEC_ID@"                             # names the saved-number file, so another extract's file is ignored
 API="${IPUMS_API_BASE:-https://api.ipums.org}"
