@@ -175,8 +175,11 @@ class IpumsClient:
             h.update(r.body)
             n = len(r.body)
         else:
-            hdrs = {"User-Agent": UA} if keys.is_proxy(self.key) else {"Authorization": self.key, "User-Agent": UA}
-            req = urllib.request.Request(url, headers=hdrs)   # proxy mode: the network proxy adds the key
+            # the key goes only to the IPUMS API host over https (core.http's rule): a download link on any
+            # other host goes out keyless. Proxy mode: the network proxy adds the key.
+            keyed = not keys.is_proxy(self.key) and self.http.key_allowed(url)
+            hdrs = {"Authorization": self.key, "User-Agent": UA} if keyed else {"User-Agent": UA}
+            req = urllib.request.Request(url, headers=hdrs)
             try:
                 with open_url(req, self.timeout) as resp, open(tmp, "wb") as f:   # no key past a redirect
                     while chunk := resp.read(1 << 20):

@@ -589,6 +589,32 @@ class TestHttp(unittest.TestCase):
                 s.shutdown()
                 s.server_close()
 
+    def test_key_goes_only_to_its_own_host_over_https(self):
+        # a next link or download link read from a response is an absolute URL: the key must not follow it there
+        import io
+        auth = {"env": "T_KEY", "placement": "query", "param": "api_key"}
+        c = Client("https://api.example.gov/v1", name="t", key=FAKE, auth=auth)
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            for url in ("https://evil.example.com/page?cursor=2", "http://api.example.gov/v1/x",
+                        "https://api.example.gov.evil.com/x"):
+                sent, _, _ = c._with_key(url, {}, None)
+                self.assertNotIn(FAKE, sent, url)
+        self.assertIn("sent without the key", err.getvalue())
+        self.assertNotIn(FAKE, err.getvalue())
+        sent, _, _ = c._with_key("https://api.example.gov/v1/next?page=2", {}, None)
+        self.assertIn(FAKE, sent)
+        hdr = Client("https://api.example.gov", name="t", key=FAKE,
+                     auth={"env": "T_KEY", "placement": "header", "param": "X-Api-Key"})
+        self.assertNotIn("X-Api-Key", hdr._with_key("https://other.example.com/x", {}, None)[1])
+        self.assertEqual(hdr._with_key("https://api.example.gov/x", {}, None)[1]["X-Api-Key"], FAKE)
+        # auth.key_hosts names the hosts explicitly; a client with no base and no key_hosts sends no key
+        multi = Client("https://api.example.gov", name="t", key=FAKE, auth={**auth, "key_hosts": ["data.example.gov"]})
+        self.assertIn(FAKE, multi._with_key("https://data.example.gov/x", {}, None)[0])
+        self.assertNotIn(FAKE, multi._with_key("https://api.example.gov/x", {}, None)[0])
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertNotIn(FAKE, Client("", name="t", key=FAKE, auth=auth)._with_key("https://x.gov/a", {}, None)[0])
+
     def test_html_400_retried_only_when_enabled_and_only_html(self):
         """A front server's HTML 400 page is retried (bounded) when the pack opts in; the API's own JSON or text 400
         is a parameter error and is never retried."""

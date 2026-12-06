@@ -261,6 +261,38 @@ class TestIpums(PackTest):
         finally:
             os.environ.pop("DATA_ANALYST_FIXTURES", None)
 
+    def test_download_link_on_another_host_gets_no_key(self):
+        # downloadLinks come from the API's response: the key goes only to the IPUMS host over https
+        import importlib.util
+        import io
+        import tempfile
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("ipums_api_dl_t", os.path.join(self.pack_dir, "ipums_api.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        seen = []
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_open(req, timeout, *a):
+            seen.append(req.get_header("Authorization"))
+            return Resp(b"data")
+
+        key = FAKE_KEY["IPUMS_API_KEY"]
+        env = {k: v for k, v in os.environ.items() if k not in ("DATA_ANALYST_FIXTURES", "DATA_ACCESS_FORCE")}
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(mod, "open_url", fake_open), mock.patch("sys.stderr", io.StringIO()):
+            c = mod.IpumsClient(api_key=key)
+            c.download("https://files.example.com/extract.dat.gz", os.path.join(t, "a"))
+            c.download("http://api.ipums.org/downloads/x.dat.gz", os.path.join(t, "b"))
+            c.download("https://api.ipums.org/downloads/usa/api/v1/extracts/1/x.dat.gz", os.path.join(t, "c"))
+        self.assertEqual(seen, [None, None, key])
+
     def test_stats_lib(self):
         stats = _stats(self.pack_dir)
         import pandas as pd

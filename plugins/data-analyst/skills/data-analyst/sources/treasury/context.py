@@ -62,7 +62,8 @@ BLS_AUTH = pol.pack_auth(os.path.join(os.path.dirname(HERE), "bls"))   # the bls
 
 def _client(timeout: int, auth: dict | None = None) -> Client:
     # BLS's keyless way is v1 (another URL), which from_bls picks itself: no keyless retry on a v2 URL
-    return Client("", name="treasury-context", auth=auth, rps=2, burst=2, retries=0, timeout=timeout,
+    # the key (BLS auth) goes only to the BLS API host: core.http sends it to no other
+    return Client("https://api.bls.gov" if auth else "", name="treasury-context", auth=auth, rps=2, burst=2, retries=0, timeout=timeout,
                   deadline=timeout * 2, user_agent=UA, keyless_retry=auth is None)
 
 

@@ -10,7 +10,9 @@ What it does for every pack (merged from the old
 - auth: the key goes where policy.json says (query parameter, header with optional prefix, or JSON body
   field); it is read at call time with core.keys.find_key and never appears in a message, a recorded URL
   or a cache key. A 401/403 without a key says which variable to set. In proxy mode (core.keys,
-  DATA_ANALYST_KEY_PROXY) the credential is left off and the cloud network proxy attaches it.
+  DATA_ANALYST_KEY_PROXY) the credential is left off and the cloud network proxy attaches it. The key goes
+  only over https and only to the key hosts (policy auth.key_hosts, else the base URL's host): an absolute
+  URL on any other host, such as a next-page or download link read from a response, goes out keyless.
 - a token bucket per host (rps, burst), an optional per-minute error budget (BEA locks a key out after
   30 errors a minute) and byte budget (BEA's 100 MB a minute).
 - retries on 429/500/502/503/504 and network errors with jittered exponential backoff; Retry-After is
@@ -207,6 +209,9 @@ def _fixture(method: str, url: str, body: bytes | None) -> Response:
     return Response(hit.get("status", 200), {k.lower(): v for k, v in (hit.get("headers") or {}).items()}, data, url)
 
 
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
 class Client:
     def __init__(self, base_url: str = "", *, name: str, auth: dict | None = None, key: str | None = None,
                  rps: float = 5, burst: int = 10, retries: int = 2, timeout: float = 30, deadline: float = 180,
@@ -221,6 +226,7 @@ class Client:
         self.check_error, self.headers, self.ua = check_error, dict(headers or {}), user_agent
         self.error_budget = Budget(errors_per_min, "errors")
         self.byte_budget = Budget(bytes_per_min, "bytes")
+        self._keyless_noted: set[str] = set()
         host = urllib.parse.urlsplit(self.base or "http://x").netloc or name
         with _LOCK:
             self.bucket = _BUCKETS.setdefault(host, TokenBucket(rps or 5, burst or 10))
@@ -264,9 +270,32 @@ class Client:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(q, doseq=True)
         return url
 
+    def key_hosts(self) -> set[str]:
+        """The hosts this client's key may go to: auth.key_hosts, else the base URL's host."""
+        hosts = self.auth.get("key_hosts") or [urllib.parse.urlsplit(self.base).netloc]
+        return {h.lower() for h in hosts if h}
+
+    def key_allowed(self, url: str) -> bool:
+        """Whether url may carry the key: https, and a host in key_hosts(). An absolute URL read from a response
+        (a next link, a download link) or written for another host goes out keyless. Plain http is allowed only
+        to this machine (a local test server)."""
+        u = urllib.parse.urlsplit(url)
+        secure = u.scheme.lower() == "https" or (u.scheme.lower() == "http" and u.hostname in _LOOPBACK)
+        return secure and u.netloc.lower() in self.key_hosts()
+
     def _with_key(self, url: str, headers: dict, body: dict | None):
         """The request with this client's credential (keys.Credential.attach: placement, prefix, extras such as
-        an e-mail, api.data.gov's DEMO_KEY when there is no key, nothing for a proxied key)."""
+        an e-mail, api.data.gov's DEMO_KEY when there is no key, nothing for a proxied key). A URL that may not
+        carry the key (key_allowed) is sent as it is, with a note on stderr when a key was held back."""
+        if not self.key_allowed(url):
+            host = urllib.parse.urlsplit(url).netloc or "?"
+            if self.key and not keys.is_proxy(self.key) and host not in self._keyless_noted:
+                import sys
+                self._keyless_noted.add(host)
+                why = "not https" if urllib.parse.urlsplit(url).scheme.lower() != "https" else "not a key host"
+                print(f"[{self.name}] {host}: sent without the key ({why}; key hosts: "
+                      f"{', '.join(sorted(self.key_hosts())) or 'none'})", file=sys.stderr, flush=True)
+            return url, headers, body
         return self.cred.attach(self.auth, url, headers, body)
 
     def _open(self, req: urllib.request.Request):
