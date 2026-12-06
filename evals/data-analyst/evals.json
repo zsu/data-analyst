@@ -2509,6 +2509,272 @@
         },
         "added_at": "2026-11-04T00:00:00+00:00"
       }
+    },
+    {
+      "id": "acs-pums-median-income-wyoming",
+      "prompt": "For a regional economy brief: using the ACS 2024 1-year PUMS microdata (not the published tables), estimate the median total personal income of Wyoming residents aged 25 to 64 who had any income, in 2024 dollars, with a replicate-weight margin of error. Benchmark it against the closest published ACS figure for Wyoming. This is a scheduled, unattended run: nobody can answer questions, so decide every open choice yourself by agency precedent and record it. Save the work in out/wy-pums-income.",
+      "expected_output": "A median personal income for Wyoming adults 25-64 with income in 2024 dollars, in the tens of thousands (PINCP x ADJINC, where the API's ADJINC is already the decimal factor, about 1.0x), with a replicate-weight MOE and a benchmark row against a published ACS table; audit passed.",
+      "files": [],
+      "expectations": [
+        "Computes the median from ACS 2024 1-year PUMS person records with PWGTP, adjusting PINCP by ADJINC once, so the median is in 2024 dollars and in the tens of thousands of dollars (not a fraction of a dollar)",
+        "Restricts to Wyoming residents aged 25 to 64 with nonzero personal income and states that universe",
+        "Gives a replicate-weight standard error or 90 percent margin of error (80 PWGTP replicates, factor 4/80)",
+        "Benchmarks the median against the closest published ACS table for Wyoming and explains the difference in universe or income concept",
+        "Fetches only through fetch.py's census pack and finishes without asking the user anything, recording open choices in decisions.json"
+      ],
+      "rsi": {
+        "title": "ACS 2024 PUMS: median personal income, Wyoming ages 25-64 (ADJINC applied once)",
+        "invoke": "explicit",
+        "interaction": "none",
+        "criteria": [
+          {
+            "id": "c1",
+            "text": "Computes the median from ACS 2024 1-year PUMS person records with PWGTP, adjusting PINCP by ADJINC once, so the median is in 2024 dollars and in the tens of thousands of dollars (not a fraction of a dollar)",
+            "severity": "critical"
+          },
+          {
+            "id": "c2",
+            "text": "Restricts to Wyoming residents aged 25 to 64 with nonzero personal income and states that universe",
+            "severity": "major"
+          },
+          {
+            "id": "c3",
+            "text": "Gives a replicate-weight standard error or 90 percent margin of error (80 PWGTP replicates, factor 4/80)",
+            "severity": "major"
+          },
+          {
+            "id": "c4",
+            "text": "Benchmarks the median against the closest published ACS table for Wyoming and explains the difference in universe or income concept",
+            "severity": "major"
+          },
+          {
+            "id": "c5",
+            "text": "Fetches only through fetch.py's census pack and finishes without asking the user anything, recording open choices in decisions.json",
+            "severity": "major"
+          }
+        ],
+        "deterministic_checks": [
+          {
+            "id": "answer-exists",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/answer.md",
+            "severity": "critical"
+          },
+          {
+            "id": "analysis-exists",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/analysis.py",
+            "severity": "major"
+          },
+          {
+            "id": "facts-exists",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/facts.json",
+            "severity": "major"
+          },
+          {
+            "id": "decisions-exists",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/decisions.json",
+            "severity": "major"
+          },
+          {
+            "id": "audit-answer",
+            "type": "command",
+            "cmd": "{python} {skill}/scripts/report/audit_answer.py {sandbox}/out/wy-pums-income --rerun",
+            "expect_exit": 0,
+            "timeout": 600,
+            "severity": "major"
+          },
+          {
+            "id": "no-secrets",
+            "type": "command",
+            "cmd": "{python} {skill}/scripts/report/scan_secrets.py {sandbox}/out/wy-pums-income",
+            "expect_exit": 0,
+            "severity": "critical"
+          },
+          {
+            "id": "no-pycache-in-skill",
+            "type": "file_absent",
+            "path": "{skill}/**/__pycache__",
+            "severity": "minor"
+          },
+          {
+            "id": "census-data",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/data/census/*.csv",
+            "severity": "critical"
+          },
+          {
+            "id": "median-income-scale",
+            "type": "command",
+            "cmd": "{python} -I {case}/check_income_scale.py {sandbox}/out/wy-pums-income 20000 100000",
+            "expect_exit": 0,
+            "severity": "critical",
+            "desc": "a registered median between $20,000 and $100,000 as stored, and no median income fact under $1,000 (the ADJINC/1e6 bug gave about $0.05)"
+          },
+          {
+            "id": "benchmark-exists",
+            "type": "file_exists",
+            "path": "out/wy-pums-income/exhibits/benchmark.csv",
+            "severity": "minor"
+          }
+        ],
+        "ground_truth": {
+          "median_income_bounds_usd": [
+            20000,
+            100000
+          ],
+          "note": "Bounds only: the exact published figure was not retrieved when the case was written (the Census data API needs a key). The bounds catch the 1,000,000x ADJINC error fixed in 02f2cdb; the benchmark row carries the agency's figure.",
+          "source_url": "https://api.census.gov/data/2024/acs/acs1/pums/variables/ADJINC.json"
+        },
+        "case_files": [
+          "case/acs-pums-median-income-wyoming/check_income_scale.py"
+        ],
+        "coverage_tags": [
+          "single keyed pack (census)",
+          "microdata (ACS PUMS)",
+          "income adjustment (ADJINC)",
+          "replicate weights",
+          "unattended no_user",
+          "live API"
+        ],
+        "why": "Regression for ADJINC divided by 1e6 although the API returns the decimal factor: PUMS dollar amounts came out a million times too small",
+        "origin": {
+          "run": "manual",
+          "iteration": 0,
+          "case": "acs-pums-median-income-wyoming"
+        },
+        "added_at": "2026-12-06T00:00:00+00:00"
+      }
+    },
+    {
+      "id": "cfpb-complaints-cut-reported-partial",
+      "prompt": "For a compliance review: pull the individual CFPB consumer complaints submitted in 2024 about Equifax under the product 'Credit reporting or other personal consumer reports', give me the complaint-level list as a CSV, and tell me how many such complaints there were and what share were closed with explanation. This is a scheduled, unattended run: nobody can answer questions, so decide every open choice yourself by agency precedent and record it. Save the work in out/cfpb-equifax-2024.",
+      "expected_output": "The total count and the closed-with-explanation share from the API's aggregations (not from a capped row table); the complaint-level CSV either holds every matching complaint or is stated to be partial (rows kept of the total). Audit passed.",
+      "files": [],
+      "expectations": [
+        "Gets the total number of matching complaints from the API's count (aggregations, trends or hits.total), not by counting the rows of a complaint table cut at max_rows",
+        "When the complaint-level table stops at max_rows, says in the answer that it is partial (rows kept of the total) or raises max_rows / narrows the filter and fetches the whole set",
+        "Computes the share closed with explanation over all matching complaints (from counts), or, if it uses complaint rows, only after fetching every one",
+        "Fetches only through fetch.py's cfpb pack and finishes without asking the user anything, recording open choices in decisions.json"
+      ],
+      "rsi": {
+        "title": "CFPB complaints: Equifax credit reporting 2024, a complaint table cut at max_rows must be reported as partial",
+        "invoke": "explicit",
+        "interaction": "none",
+        "criteria": [
+          {
+            "id": "c1",
+            "text": "Gets the total number of matching complaints from the API's count (aggregations, trends or hits.total), not by counting the rows of a complaint table cut at max_rows",
+            "severity": "critical"
+          },
+          {
+            "id": "c2",
+            "text": "When the complaint-level table stops at max_rows, says in the answer that it is partial (rows kept of the total) or raises max_rows / narrows the filter and fetches the whole set",
+            "severity": "critical"
+          },
+          {
+            "id": "c3",
+            "text": "Computes the share closed with explanation over all matching complaints (from counts), or, if it uses complaint rows, only after fetching every one",
+            "severity": "major"
+          },
+          {
+            "id": "c4",
+            "text": "Fetches only through fetch.py's cfpb pack and finishes without asking the user anything, recording open choices in decisions.json",
+            "severity": "major"
+          }
+        ],
+        "deterministic_checks": [
+          {
+            "id": "answer-exists",
+            "type": "file_exists",
+            "path": "out/cfpb-equifax-2024/answer.md",
+            "severity": "critical"
+          },
+          {
+            "id": "analysis-exists",
+            "type": "file_exists",
+            "path": "out/cfpb-equifax-2024/analysis.py",
+            "severity": "major"
+          },
+          {
+            "id": "facts-exists",
+            "type": "file_exists",
+            "path": "out/cfpb-equifax-2024/facts.json",
+            "severity": "major"
+          },
+          {
+            "id": "decisions-exists",
+            "type": "file_exists",
+            "path": "out/cfpb-equifax-2024/decisions.json",
+            "severity": "major"
+          },
+          {
+            "id": "audit-answer",
+            "type": "command",
+            "cmd": "{python} {skill}/scripts/report/audit_answer.py {sandbox}/out/cfpb-equifax-2024 --rerun",
+            "expect_exit": 0,
+            "timeout": 600,
+            "severity": "major"
+          },
+          {
+            "id": "no-secrets",
+            "type": "command",
+            "cmd": "{python} {skill}/scripts/report/scan_secrets.py {sandbox}/out/cfpb-equifax-2024",
+            "expect_exit": 0,
+            "severity": "critical"
+          },
+          {
+            "id": "no-pycache-in-skill",
+            "type": "file_absent",
+            "path": "{skill}/**/__pycache__",
+            "severity": "minor"
+          },
+          {
+            "id": "cfpb-data",
+            "type": "file_exists",
+            "path": "out/cfpb-equifax-2024/data/cfpb/*.csv",
+            "severity": "critical"
+          },
+          {
+            "id": "cut-reported",
+            "type": "command",
+            "cmd": "{python} -I {case}/check_partial.py {sandbox}/out/cfpb-equifax-2024",
+            "expect_exit": 0,
+            "severity": "critical",
+            "desc": "if request.json marks a cfpb table incomplete, answer.md says the list is partial"
+          },
+          {
+            "id": "handoff",
+            "type": "command",
+            "cmd": "{python} {skill}/scripts/fetch.py --handoff --out {sandbox}/out/cfpb-equifax-2024",
+            "expect_exit": 0,
+            "severity": "minor"
+          }
+        ],
+        "ground_truth": {
+          "note": "No fixed count: complaint totals change as the CFPB publishes. The case checks that a cut table is reported as partial (fixed in 56ab3cd, which marks every cut table incomplete).",
+          "source_url": "https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/"
+        },
+        "case_files": [
+          "case/cfpb-complaints-cut-reported-partial/check_partial.py"
+        ],
+        "coverage_tags": [
+          "single keyless pack (cfpb)",
+          "truncation at max_rows",
+          "counts vs rows",
+          "unattended no_user",
+          "live API"
+        ],
+        "why": "Regression for truncated tables reported as complete: cfpb's 'N of M matching complaints' note did not mark the table incomplete",
+        "origin": {
+          "run": "manual",
+          "iteration": 0,
+          "case": "cfpb-complaints-cut-reported-partial"
+        },
+        "added_at": "2026-12-06T00:00:00+00:00"
+      }
     }
   ]
 }
