@@ -16,6 +16,12 @@ core.http.Client drops from every recorded URL; FRED v2 takes it as "Authorizati
 2026-10-20: api_key in the query answers HTTP 401 "Missing or invalid credentials."). Every request goes
 through core.http.Client, so offline fixtures, the restricted switch and the request log apply.
 
+A cloud network secret (proxy mode: --key-proxy FRED_API_KEY, or auto with nothing stored) adds
+"Authorization: Bearer <key>" to every request to api.stlouisfed.org. Only v2 reads it: v1 and GeoFRED ignore
+the header and answer "api_key is not set" (checked live 2026-12-06). So with a secret FredClient sends v2 only
+(ping included) and refuses v1 calls itself (kind key_missing, V1_NEEDS_STORED_KEY); fetch.py takes the series
+through the keyless graph downloads beside it.
+
     from fred_api import FredClient, Keyless
     c = FredClient(); c.series("GDPC1"); c.observations("GDPC1", observation_start="2019-01-01")
     Keyless().csv("UNRATE", start="2019-01-01")
@@ -66,8 +72,14 @@ GRAPH_MAX = 12                 # a FRED graph (and so its CSV/XLSX download) hol
                                # silently dropped (checked live 2026-10-20)
 AUTH_V1 = pol.pack_auth(HERE)                 # how the key is sent comes from policy.json (auth)
 AUTH_V2 = pol.pack_auth(HERE, "v2")           # FRED v2: the same key in an Authorization: Bearer header
+AUTH = pol.load(HERE)["auth"]                 # with its variants: what the key lookup (proxy mode) reads
 KEY_ENV, KEY_HOME = AUTH_V1["env"], AUTH_V1["home"]
 RPS, BURST = 1.8, 4            # under FRED's 120 requests a minute
+V2_PING = {"release_id": 53, "format": "json", "limit": 1}     # the smallest v2 answer (one observation)
+V1_NEEDS_STORED_KEY = ("FRED API v1 (series metadata, vintages, search, GeoFRED, the release calendar) takes the "
+                       "key only in the URL (api_key=), which a network secret cannot add; the secret serves only "
+                       "whole-release downloads (FRED API v2). Store the key as the FRED_API_KEY environment "
+                       "variable for these.")
 
 FREQ_NAMES = {"d": "Daily", "w": "Weekly", "bw": "Biweekly", "m": "Monthly", "q": "Quarterly",
               "sa": "Semiannual", "a": "Annual"}
@@ -80,7 +92,15 @@ def restricted() -> bool:
 
 
 def find_api_key() -> tuple[str | None, str | None]:
-    return keys.find_auth_key(AUTH_V1)
+    """The stored key, or in proxy mode a network-secret stand-in (named in --key-proxy, or auto in a cloud
+    session with nothing stored: the v2 header variant makes FRED proxy-capable). A stand-in serves v2 only."""
+    return keys.find_auth_key(AUTH)
+
+
+def via_secret(key) -> bool:
+    """The key is a network secret the proxy adds (PROXY_KEY / AUTO_KEY): it reaches FRED API v2 only, because
+    v1 and GeoFRED take the key only in the URL (checked live 2026-12-06: v1 ignores "Authorization: Bearer")."""
+    return keys.is_proxy(key)
 
 
 def redact(text) -> str:
@@ -202,8 +222,11 @@ class FredClient:
         self.http2 = Client(API_V2, name="fred-v2", auth=AUTH_V2, key=self.key, rps=RPS, burst=BURST,
                             timeout=timeout, user_agent=UA)
         self.calls: list[str] = []          # credential-free URLs, for request.json
+        self.secret = via_secret(self.key)  # a network secret: v2 only
 
     def _json(self, client: Client, url: str, params: dict, what: str) -> dict:
+        if self.secret and client is not self.http2:
+            raise FredError(f"{what}: {V1_NEEDS_STORED_KEY}", kind="key_missing")
         try:
             r = client.get(url, params, ok_statuses=(200, 400, 401, 403, 404))
         except DataError as e:
@@ -223,6 +246,13 @@ class FredClient:
         low = msg.lower()
         if r.status in (401, 403) or ("api_key" in low and ("not registered" in low or "not set" in low
                                                             or "invalid" in low)):
+            if self.secret:                  # nothing was sent from here: the proxy attached no working key
+                auto = keys.on_refusal(self.key, AUTH_V2) == "no_key"
+                raise FredError(f"{what}: HTTP {r.status} ({msg}): " + (
+                    "no network secret for api.stlouisfed.org answered, so this is the same as having no key."
+                    if auto else
+                    "the network secret for api.stlouisfed.org is missing or wrong (Secret type Bearer: Header "
+                    "name Authorization, Prefix Bearer; --key-proxy-setup)."), kind="key_missing" if auto else "auth")
             raise FredError(f"FRED rejected the API key: {msg}", kind="auth")
         if "does not exist" in low or r.status == 404:
             raise FredError(f"{what}: {msg}", kind="not_found")
@@ -234,9 +264,13 @@ class FredClient:
         return self._json(self.http, base + path, params, path)
 
     def ping(self) -> dict:
-        """One small call. Returns {'auth_ok', 'kind', 'detail'}; never raises."""
+        """One small call. Returns {'auth_ok', 'kind', 'detail'}; never raises. A network secret is checked on
+        v2 (one observation of release 53), the only API it can reach."""
         try:
-            self.get("series", series_id="GNPCA")
+            if self.secret:
+                self._json(self.http2, API_V2 + "release/observations", V2_PING, "v2 release/observations")
+            else:
+                self.get("series", series_id="GNPCA")
             return {"auth_ok": True, "kind": "ok", "detail": ""}
         except FredError as e:
             return {"auth_ok": False, "kind": e.kind, "detail": str(e).splitlines()[0][:300]}

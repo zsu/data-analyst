@@ -177,6 +177,14 @@ def secret_form(auth: dict) -> dict:
                 "prefix": (auth.get("prefix") or "").strip(), "auto": True}
     if auth.get("proxy_header"):
         return {"secret_type": "Bearer", "header": auth["proxy_header"], "prefix": "", "auto": True}
+    hv = keys.header_variant(auth)
+    if hv:                                          # FRED: only v2 takes a header; v1 keeps the key in the URL
+        name, v = hv
+        return {"secret_type": "Bearer", "header": v["param"], "prefix": (v.get("prefix") or "").strip(),
+                "auto": True,
+                "note": f"the secret serves only {v.get('serves') or name + ' requests'}; the rest send the key in "
+                        f"the URL ({auth.get('param') or default}=), which no network secret can add: set "
+                        f"{auth.get('env')} as an environment variable for those"}
     if auth.get("placement") == "body":
         return {"secret_type": "Body parameter", "body_param": auth.get("param") or default, "auto": False,
                 "note": f"--key-proxy auto does not use it; name {auth.get('env')} in --key-proxy to use the secret"}
@@ -224,7 +232,8 @@ def key_proxy_setup(as_json: bool):
     print(out["note"])
     for e in rows:
         if e["secret_type"] == "Bearer":
-            how = f"Secret type Bearer: Header name = {e['header']}, Prefix = {e['prefix'] or '(empty)'}"
+            how = f"Secret type Bearer: Header name = {e['header']}, Prefix = {e['prefix'] or '(empty)'}" + (
+                f"\n  {e['note']}" if e.get("note") else "")
         elif e["secret_type"]:
             how = f"Secret type {e['secret_type']}: Name = {e['body_param']} ({e['note']})"
         else:

@@ -9,8 +9,9 @@ policy.json is where a source's rules live so code can enforce them, not just do
                 "none", param, prefix, home, echoes_key: bool, key_only: [features a keyless route lacks],
                 key_hosts: [hosts that take the key; default the api route's base host],
                 proxy_header: header name the API also accepts the key in (a network secret can add it),
-                variants: {name: {placement, param, prefix}} another way the same key is sent, e.g. FRED v2's
-                Authorization header; pack_auth(dir, name) merges it}
+                variants: {name: {placement, param, prefix, serves}} another way the same key is sent, e.g. FRED
+                v2's Authorization header; pack_auth(dir, name) merges it. A header variant makes the pack
+                proxy-capable (keys.proxy_capable); serves says which requests it covers (--key-proxy-setup)}
   *limits      {rps, burst, daily_quota, max_series, max_years, errors_per_min, bytes_per_min, max_rows}
   *routes      {api: {base, probe, hosts}, api_keyless: {...}, bulk: {...}, manual: {how}}  (manual required;
                manual.keyless_file: a direct keyless agency file --ingest reads, manual.keyless_citation: the
@@ -130,6 +131,8 @@ def validate(p: dict, pack_dir: str | None = None) -> list[str]:
     for name, v in (a.get("variants") or {}).items():
         if not isinstance(v, dict) or v.get("placement") not in PLACEMENTS or not v.get("param"):
             bad.append(f"auth.variants.{name} needs placement (one of {PLACEMENTS}) and param")
+        elif v.get("serves") is not None and not (isinstance(v["serves"], str) and v["serves"].strip()):
+            bad.append(f"auth.variants.{name}.serves must be text (which requests the variant covers)")
     r = p.get("routes") or {}
     if "manual" not in r or not (r["manual"] or {}).get("how"):
         bad.append("routes.manual.how is required: every source needs a manual-download route")

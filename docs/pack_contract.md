@@ -144,7 +144,7 @@ header (or a JSON body field); the key never exists in the session. `DATA_ANALYS
 |---|---|---|
 | unset / `env` (default) | used | keyless: `demo_key`, keyless route, or "key needed" |
 | `VAR,...` / `all` | not used (still redacted) | `PROXY_KEY`: sent without a key; refused → one keyless retry when the pack works without a key, else "check the secret" |
-| `auto` (cloud only) | used | header-capable packs (`placement: "header"` or `proxy_header`): `AUTO_KEY`, sent without a key; refused → as if no key, never `demo_key`. Other packs: as the default |
+| `auto` (cloud only) | used | header-capable packs (`placement: "header"`, `proxy_header`, or a header `auth.variants` entry): `AUTO_KEY`, sent without a key; refused → as if no key, never `demo_key`. Other packs: as the default |
 
 - `core.keys.Credential` is what a request has for its key: kind `value` (stored here), `proxy` (`PROXY_KEY`),
   `auto` (`AUTO_KEY`) or `none`. `Credential.attach` is the only code that puts a key (or the `demo_key`, or
@@ -163,6 +163,11 @@ header (or a JSON body field); the key never exists in the session. `DATA_ANALYS
   policy (`keys.proxy_capable`).
 - Deep packs take their auth block from their own policy.json (`core.policy.pack_auth(dir)`; FRED v2's header
   key is `auth.variants.v2`, `pack_auth(dir, "v2")`), never a copy in code, so one edit changes every path.
+- A header variant (`auth.variants.<name>` with `placement: "header"`, `serves`: which requests it covers)
+  makes a pack proxy-capable although its main placement is the URL. The secret then reaches only those
+  requests, so the pack must send nothing else with the stand-in: FRED checks and uses the secret on v2 (whole
+  releases), takes series keyless and asks for a stored key for v1-only features. `--key-proxy-setup` prints
+  the Bearer form with a note naming what the secret serves.
 - `fetch.py --key-proxy-setup` lists, per key, the Add-secret form (type, header or body name, prefix) and the
   allowed websites (`policy.key_hosts`: never link, bulk or keyless hosts, which must not receive the key), or
   says the key must be an environment variable (URL-only keys).

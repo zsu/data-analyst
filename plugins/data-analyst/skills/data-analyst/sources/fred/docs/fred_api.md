@@ -87,6 +87,10 @@ this file when a download fails or a request needs a parameter the spec does not
   requested"), which v1 does not expose. Paging: `has_more` + `next_cursor` ("SERIES_ID,YYYY-MM-DD"); a page
   can end inside a series, so the next page continues it (the pack merges them). **The key goes in the header
   `Authorization: Bearer <key>`**; `api_key` in the query answers HTTP 401 `{"code":401,"message":"Missing or
-  invalid credentials."}`. v2 error
+  invalid credentials."}`. A cloud network secret (Bearer, header `Authorization`, prefix `Bearer`, host
+  api.stlouisfed.org) therefore serves v2 only: v1 and GeoFRED ignore the header and answer HTTP 400 "Variable
+  api_key is not set" with or without it (checked live 2026-12-06). In proxy mode the pack checks the secret
+  on v2 (`release_id=53&limit=1`), fetches whole releases with it and the series keyless, and asks for a key
+  stored as `FRED_API_KEY` for vintages, GeoFRED, search and the calendar. v2 error
   bodies arrive gzip-compressed even without `Accept-Encoding`. Release 53 (GDP) holds thousands of series:
   cap with `limit`, `max_pages` and a `series` filter.

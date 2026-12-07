@@ -193,16 +193,17 @@ class TestKeyProxy(unittest.TestCase):
                     self.assertTrue(keys.is_proxy(k) and not keys.is_auto(k))
 
     def test_auto_leaves_url_key_packs_alone(self):
-        # BLS (body), FRED, BEA, Census (URL), Treasury's BLS context: no network secret can add their key, so
-        # auto keeps the default: BLS v1, DEMO_KEY for EIA. openFDA also reads X-Api-Key, so it is auto-capable
+        # BLS (body), BEA, Census (URL), Treasury's BLS context: no network secret can add their key, so auto
+        # keeps the default: BLS v1, DEMO_KEY for EIA. openFDA also reads X-Api-Key, and FRED v2 takes the key in
+        # "Authorization: Bearer" (a header variant), so both are auto-capable
         from core import packs
         with tempfile.TemporaryDirectory() as t, isolated_home(t), self.proxy("auto"), self.cloud():
             for v in testkit.KEY_VARS:
                 os.environ.pop(v, None)
-            for pid in ("eia", "census", "fred", "bea", "bls"):
+            for pid in ("eia", "census", "bea", "bls"):
                 self.assertEqual(keys.find_auth_key(packs.load(pid).policy["auth"]), (None, None), pid)
             self.assertEqual(keys.find_key("BLS_API_KEY", "bls"), (None, None))   # treasury/context.py
-            for pid in ("congress", "regulations", "hud", "ipums", "usgs", "fda"):
+            for pid in ("congress", "regulations", "hud", "ipums", "usgs", "fda", "fred"):
                 self.assertTrue(keys.is_auto(keys.find_auth_key(packs.load(pid).policy["auth"])[0]), pid)
 
     def test_auto_refusal_means_no_key(self):
@@ -321,8 +322,12 @@ class TestKeyProxy(unittest.TestCase):
         self.assertIn("api.congress.gov", gov["hosts"])
         for host in ("clerk.house.gov", "www.senate.gov", "www.govinfo.gov", "earthquake.usgs.gov"):
             self.assertNotIn(host, json.dumps(data["keys"]), host)
-        fred = next(k for (env, _), k in rows.items() if env == "FRED_API_KEY")
-        self.assertEqual((fred["secret_type"], fred["mode"]), (None, "env"))
+        fred = next(k for (env, _), k in rows.items() if env == "FRED_API_KEY")    # v2's header only
+        self.assertEqual((fred["secret_type"], fred["header"], fred["prefix"], fred["mode"]),
+                         ("Bearer", "Authorization", "Bearer", "auto"))
+        self.assertEqual(fred["hosts"], ["api.stlouisfed.org"])
+        self.assertIn("whole-release downloads", fred["note"])
+        self.assertIn("FRED_API_KEY as an environment variable", fred["note"])
         bls = next(k for (env, _), k in rows.items() if env == "BLS_API_KEY")
         self.assertEqual((bls["secret_type"], bls["body_param"]), ("Body parameter", "registrationkey"))
         code, data = testkit.run(["--key-proxy", "atuo", "--sources"])

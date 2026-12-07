@@ -22,8 +22,9 @@ DATA_ANALYST_KEY_PROXY (or fetch.py --key-proxy) says which keys the proxy suppl
   unset, "env"   every key is looked up as above (the default)
   names / "all"  those keys always come from the proxy: find_key() returns PROXY_KEY
   "auto"         cloud sessions only: a key stored here wins; otherwise, for a pack whose API takes the key in
-                 a header (proxy_capable()), find_auth_key() returns AUTO_KEY so the request goes without a key
-                 and a network secret is attached if the environment has one. Other packs behave as by default.
+                 a header (proxy_capable(): its placement, proxy_header, or a header variant such as FRED v2),
+                 find_auth_key() returns AUTO_KEY so the request goes without a key and a network secret is
+                 attached if the environment has one. Other packs behave as by default.
 PROXY_KEY and AUTO_KEY are Credential objects, not strings: they count as a key ("if key"), Credential.attach
 (which core.http.Client uses for every request) never puts them on a request, and formatting one (str(), an
 f-string, concatenation) raises, so a stand-in can never be sent as text. on_refusal() is the one rule for what
@@ -174,10 +175,23 @@ def auto_on() -> bool:
     return "AUTO" in proxy_names() and detect_environment() == "cloud"
 
 
+def header_variant(auth: dict) -> tuple[str, dict] | None:
+    """(name, entry) of the auth.variants entry that sends the key in a header when the main placement does not
+    (FRED: v1 takes it in the URL, v2 in "Authorization: Bearer"); a network secret serves only those requests."""
+    if auth.get("placement") == "header":
+        return None
+    for name, v in (auth.get("variants") or {}).items():
+        if isinstance(v, dict) and v.get("placement") == "header":
+            return name, v
+    return None
+
+
 def proxy_capable(auth: dict) -> bool:
-    """The pack's API takes the key in a header (its own placement, or auth.proxy_header), which is what a
-    network secret adds; auto mode applies only to such packs."""
-    return (auth.get("placement") == "header" or bool(auth.get("proxy_header"))) and bool(auth.get("env"))
+    """Some request of the pack's API takes the key in a header (its own placement, auth.proxy_header or a header
+    variant such as FRED v2), which is what a network secret adds; auto mode applies only to such packs. A pack
+    whose header is only a variant serves the rest without the secret (FRED: keyless, or "store a key")."""
+    return ((auth.get("placement") == "header" or bool(auth.get("proxy_header")) or bool(header_variant(auth)))
+            and bool(auth.get("env")))
 
 
 def key_mode(auth: dict) -> str:

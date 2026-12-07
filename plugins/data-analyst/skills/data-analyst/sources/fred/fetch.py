@@ -93,8 +93,8 @@ from core.http import SOURCES  # noqa: E402
 from fred_api import (API, API_V2, GRAPH_CSV, GRAPH_MAX, GRAPH_XLSX, KEY_URL, LEGAL_URL, NOTICE, SERIES_URL,  # noqa: E402
                       TERMS_URL, FredClient, FredError, Keyless, citation, copyright_from_tag, copyright_status,
                       copyright_tag_of,
-                      find_api_key, graph_url, observation_rows, parse_graph_csv, parse_graph_xlsx, parse_value,
-                      reachable, redact, regional_rows, restricted)
+                      V1_NEEDS_STORED_KEY, find_api_key, graph_url, observation_rows, parse_graph_csv,
+                      parse_graph_xlsx, parse_value, reachable, redact, regional_rows, restricted, via_secret)
 
 SOURCE = "fred"
 POLICY = cpol.load(PACK)
@@ -231,6 +231,14 @@ def key_only_needs(s: dict) -> list[str]:
     return out
 
 
+def secret_gaps(s: dict) -> list[str]:
+    """The key-only parts of a request that a network secret cannot serve: everything but whole releases (v2).
+    FRED API v1 and GeoFRED take the key only in the URL."""
+    n = len(s.get("release_observations") or [])
+    needs = key_only_needs(s)
+    return needs[:len(needs) - n] if n else needs
+
+
 def vintage_chunks(x: dict) -> list[list[str] | None]:
     """The as-of dates of one series in groups of GRAPH_MAX: one keyless graph download holds at most 12 columns
     and FRED drops the rest silently (checked live: 14 as-of dates returned 12 vintages). [None] = latest only."""
@@ -343,7 +351,34 @@ def route_check(s: dict, out: str, env: str, force: bool = False, spec_path: str
                    "for a citable report), search, first-release and full revision histories, GeoFRED regional "
                    "data, the release calendar and whole-release downloads.")
 
-    if key and api_ok:
+    secret, lead = via_secret(key), ""
+    if secret:                               # a network secret reaches FRED API v2 (whole releases) only
+        gaps = secret_gaps(s)
+        if len(gaps) == len(needs):          # nothing in this request goes to v2: the secret cannot help
+            lead = ("FRED_API_KEY comes from a network secret, which reaches only FRED API v2 (whole-release "
+                    "downloads); this request uses FRED API v1, which takes the key only in the URL. ")
+        elif not api_ok:
+            lead = "api.stlouisfed.org cannot be reached from here, so the network secret cannot be used. "
+        else:
+            p = FredClient(api_key=key).ping()                 # one observation of release 53, on v2
+            r.update(key_ok=p["auth_ok"], key_detail=p["detail"][:300])
+            if not p["auth_ok"] and p["kind"] not in ("auth", "key_missing"):
+                return done("report_error", f"The key check failed: {p['detail']}", "Tell the user and stop.")
+            if p["auth_ok"] and not gaps and (kl_ok or not s["series"]):
+                return done("api", "The network secret works with FRED API v2: the whole-release downloads come "
+                            "from there" + (", and the series from FRED's own graph downloads (titles, units, "
+                                            "frequency and seasonal adjustment, but no source or copyright status: "
+                                            "a key stored as FRED_API_KEY adds them)" if s["series"] else "") + ".",
+                            "Run next_command." + (" For a report, read each series' source and copyright status "
+                                                   "from its FRED page (source.md, Data format and traps)."
+                                                   if s["series"] else ""), run_cmd)
+            if p["auth_ok"]:
+                needs = gaps                 # v2 is covered; what is left needs a stored key (or the keyless host)
+                lead = ("The network secret works for whole-release downloads (FRED API v2), but FRED API v1 takes "
+                        "the key only in the URL, which a network secret cannot add. ")
+            else:
+                lead = r["key_detail"] + " "
+    elif key and api_ok:
         p = FredClient(api_key=key).ping()
         r.update(key_ok=p["auth_ok"], key_detail=p["detail"][:200])
         if p["auth_ok"]:
@@ -355,9 +390,9 @@ def route_check(s: dict, out: str, env: str, force: bool = False, spec_path: str
                            f"{KEY_URL} and store it with the setup script.")
 
     rejected = r["key_ok"] is False
-    lead = (r["key_detail"] + " " if rejected else
-            "No FRED API key is set up. " if not key else
-            "A FRED API key is stored, but api.stlouisfed.org cannot be reached from here. ")
+    lead = lead or (r["key_detail"] + " " if rejected else
+                    "No FRED API key is set up. " if not key else
+                    "A FRED API key is stored, but api.stlouisfed.org cannot be reached from here. ")
 
     if kl_ok and not needs:
         if env in ("local", "ssh"):
@@ -373,7 +408,9 @@ def route_check(s: dict, out: str, env: str, force: bool = False, spec_path: str
                     "Data format and traps) or the user sets up a key.", run_cmd + " --no-key")
 
     if kl_ok or api_ok:                      # reachable, but the request needs a key
-        need = "This request needs a FRED API key for: " + "; ".join(needs) + "."
+        need = ("This request needs a FRED API key for: " + "; ".join(needs) + "." if needs else
+                f"fred.stlouisfed.org (FRED's keyless downloads) cannot be reached from here ({kl_why}), so this "
+                "request needs a FRED API key (api.stlouisfed.org answers).")
         if env in ("local", "ssh"):
             path, cmd = setup_script()
             r.update(setup_script=path, run_command=cmd)
@@ -386,9 +423,13 @@ def route_check(s: dict, out: str, env: str, force: bool = False, spec_path: str
                         "first-release or full histories, explicit per-area series IDs instead of a GeoFRED "
                         "cross-section. When the user says the key is stored, run --check again.", cmd)
         b = bundle("the request needs a FRED API key")
+        # a network secret is an option only when every key-only part is a whole release (v2) and the series,
+        # if any, can come keyless
+        v2_hosts = (cpol.key_hosts(POLICY) if needs and not secret_gaps(s) and (kl_ok or not s["series"])
+                    else None)
         if env == "cloud":
             return done("cloud_secret",
-                        lead + need + f" {croutes.cloud_key_how('FRED_API_KEY', signup=KEY_URL)}, and start the session "
+                        lead + need + f" {croutes.cloud_key_how('FRED_API_KEY', v2_hosts, signup=KEY_URL)}, and start the session "
                         f"again, or download on your own computer with the files in {b}.",
                         "Explain both options (and the keyless alternative). If the user downloads by hand: "
                         + SEND, ingest_cmd)
@@ -766,6 +807,12 @@ def fetch_api(s: dict, c: FredClient) -> dict:
             if e.kind in ("auth", "network", "rate", "unavailable"):
                 raise
             parts["problems"].append(f"release_dates: {e}")
+    fetch_releases(s, c, parts)
+    return parts
+
+
+def fetch_releases(s: dict, c: FredClient, parts: dict) -> None:
+    """Whole releases through FRED API v2 (a stored key, or a network secret)."""
     for ro in s.get("release_observations") or []:
         try:
             rel, series = c.release_observations(ro["release_id"], ro["limit"], ro["max_pages"])
@@ -773,9 +820,25 @@ def fetch_api(s: dict, c: FredClient) -> dict:
                                  "response": {"release": rel, "series": series}})
             add_release_rows(parts, ro, rel, series)
         except FredError as e:
-            if e.kind in ("auth", "network", "rate", "unavailable"):
+            if e.kind in ("auth", "key_missing", "network", "rate", "unavailable"):
                 raise
             parts["problems"].append(f"release {ro['release_id']} observations: {e}")
+
+
+def fetch_secret(s: dict, c: FredClient) -> dict:
+    """A network secret (c.secret): whole releases through v2 with the secret, the series through FRED's keyless
+    graph downloads (v1 cannot take a proxy-added key). Anything else key-only stops the fetch: it needs a key
+    stored as FRED_API_KEY."""
+    gaps = secret_gaps(s)
+    if gaps:
+        raise FredError("needs a stored key: " + "; ".join(gaps) + ". " + V1_NEEDS_STORED_KEY, kind="key_missing")
+    if s["series"]:
+        parts = fetch_keyless({**s, "release_observations": []}, Keyless())
+    else:
+        parts = new_parts([])
+    n = len(c.calls)
+    fetch_releases(s, c, parts)
+    parts["calls"] = list(parts["calls"]) + c.calls[n:]
     return parts
 
 
@@ -1036,7 +1099,9 @@ def package(parts: dict, s: dict, out: str, route: str, acquired: str, retrieved
             tables.append({"name": name, "file": f"{name}.csv", "rows": n, "sha256": cpkg.sha256(path)})
     req = {"source": SOURCE, "fingerprint": fingerprint(s), "meta_fingerprint": meta_fingerprint(s),
            "retrieved": retrieved or now, "route": route, "acquired": acquired,
-           "keyless": route != "api" and not any(m.get("metadata_source") == "api" for m in parts["meta"].values()),
+           # series metadata without the API (keyless route, or series beside a network-secret v2 download)
+           "keyless": not any(m.get("metadata_source") == "api" for m in parts["meta"].values())
+                      and (route != "api" or bool(parts["meta"])),
            "spec": s, "requests": [redact(u) for u in parts["calls"]], "n_requests": len(parts["calls"]),
            "request_log": SOURCES[n0:], "tables": tables, "notes": parts.get("notes") or [],
            "problems": problems, "latest": latest, "rows": len(rows), "regional_rows": len(parts["regional"]),
@@ -1291,7 +1356,7 @@ def report_blocked(err: FredError, env: str, s: dict | None, out: str, spec_path
         result.update(route="cloud_secret" if secret else "cloud_allowlist" if env == "cloud" else "manual_download",
                       manual_bundle=bundle, instructions=os.path.join(bundle, "INSTRUCTIONS.md"),
                       download_scripts=download_scripts(bundle),
-                      message=(f"FRED needs a working FRED_API_KEY here. {croutes.cloud_key_how('FRED_API_KEY', signup=KEY_URL)}"
+                      message=(f"FRED: {str(err)[:400]} FRED needs a working FRED_API_KEY here. {croutes.cloud_key_how('FRED_API_KEY', signup=KEY_URL)}"
                                ", and start the session again. Meanwhile: " if secret else "") +
                               "The data cannot be downloaded here. Send the bundle to the user and continue with "
                               "--ingest after the upload.",
@@ -1306,7 +1371,7 @@ def report_blocked(err: FredError, env: str, s: dict | None, out: str, spec_path
 def describe(ids: list[str], no_key: bool = False) -> list[dict]:
     key, _ = (None, None) if no_key else find_api_key()
     out = []
-    if key:
+    if key and not via_secret(key):              # a network secret cannot reach v1: the keyless way
         c = FredClient(api_key=key)
         for sid in ids:
             try:
@@ -1381,10 +1446,11 @@ def main():
             emit({"series": describe([i for d in a.describe for i in d.replace(",", " ").split()], no_key)})
         if a.search or a.vintagedates or a.release_dates is not None:
             key, _ = find_api_key()
-            if not key:
+            if not key or via_secret(key):
                 q = urllib.parse.quote_plus(a.search or a.vintagedates or "release calendar")
                 emit({"status": "needs_key", "message": "Search, vintage dates and the release calendar need a FRED "
-                      "API key. Without one, search on the website (in-app browser or WebSearch): "
+                      "API key" + (" stored as FRED_API_KEY (FRED API v1 takes it only in the URL, which a network "
+                                   "secret cannot add)" if key else "") + ". Without one, search on the website (in-app browser or WebSearch): "
                       f"https://fred.stlouisfed.org/searchresults/?st={q} (calendar: "
                       "https://fred.stlouisfed.org/releases/calendar), and confirm each ID with --describe.",
                       "run_command": setup_script()[1] if env in ("local", "ssh") else ""}, EXIT_BLOCKED)
@@ -1452,7 +1518,16 @@ def main():
                   "csv": ex["path"], "retrieved": ex["retrieved"], "latest": ex["latest"]})
         n0 = len(SOURCES)
         key, source = (None, None) if no_key else find_api_key()
-        if key:
+        if via_secret(key):
+            v2 = bool(s.get("release_observations"))
+            print(f"[fred] network secret: whole releases through FRED API v2, {len(s['series'])} series through "
+                  "the keyless graph downloads", file=sys.stderr)
+            parts = fetch_secret(s, FredClient(api_key=key))
+            route = "api" if v2 else "api_keyless"
+            acquired = " and ".join(x for x in (
+                "FRED API v2 download (network secret)" if v2 else "",
+                "FRED graph downloads (fredgraph.csv / alfredgraph.csv, no key)" if s["series"] else "") if x)
+        elif key:
             print(f"[fred] FRED API (key: {source}); {len(s['series'])} series", file=sys.stderr)
             parts = fetch_api(s, FredClient(api_key=key))
             route, acquired = "api", "FRED API download"

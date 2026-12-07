@@ -1,4 +1,4 @@
-"""Offline tests for the fred deep pack: 38 checks.
+"""Offline tests for the fred deep pack: 41 checks.
 
 Every behaviour of fetch.py / fred_api.py / tsstats.py / factfmt.py that a regression would silently break,
 plus the release calendar, v2 release observations and the shared-contract rules (routes, data/fred/,
@@ -25,6 +25,7 @@ PACK = os.path.abspath(PACK)
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 SCRIPTS = os.path.join(PACK, "..", "..", "scripts")
 sys.path.insert(0, SCRIPTS)
+import testkit  # noqa: E402
 from testkit import PackTest  # noqa: E402
 
 FAKE = "abcdefghijklmnopqrstuvwxyz012345"          # made up; fixtures answer without any key
@@ -53,6 +54,10 @@ ASOF = {"description": "Keyless as-of vintages",
         "series": [{"id": "GDPC1", "start": "2020-04-01", "end": "2020-07-01",
                     "vintage": {"as_of": ["2020-08-27", "2021-07-29"]}}]}
 KEY = {"FRED_API_KEY": FAKE}
+CLOUD = {"DATA_ANALYST_ENV": "cloud"}
+SECRET = {"description": "A whole release through a network secret, a series keyless",
+          "series": [{"id": "GDPC1"}], "start": "2007-01-01",
+          "release_observations": [{"release_id": 53, "limit": 5, "max_pages": 2}]}
 
 
 def load(name, rel):
@@ -309,6 +314,78 @@ class TestFredCli(PackTest):
         self.assertEqual(r["series"][0]["source"], "U.S. Bureau of Economic Analysis")
         self.assertEqual(r["series"][0]["release"], "Gross Domestic Product")
 
+    # ---------------------------------------------------------------- network secret (cloud proxy mode)
+    def test_16b_network_secret_serves_v2(self):
+        """A network secret (Authorization: Bearer on api.stlouisfed.org) reaches FRED API v2 only: whole releases
+        come through v2 with it, the series through the keyless graph downloads, and nothing goes to v1."""
+        for mode in ("FRED_API_KEY", "auto"):
+            env = {**CLOUD, "DATA_ANALYST_KEY_PROXY": mode}
+            code, r = self.check(SECRET, env=env)
+            self.assertEqual((code, r["route"], r["key_ok"]), (0, "api", True), r)
+            self.assertIn("network secret works with FRED API v2", r["message"])
+            self.assertFalse(r["next_command"].endswith("--no-key"))
+        code, r, out = self.fetch(SECRET, env={**CLOUD, "DATA_ANALYST_KEY_PROXY": "FRED_API_KEY"})
+        self.assertEqual((code, r["route"]), (0, "api"), r)
+        rs = table(out, "release_series")
+        self.assertEqual((rs[0]["series_id"], rs[0]["copyright"]), ("A001RD3A086NBEA", "public_domain"))
+        hit = next(x for x in table(out, "fred_observations") if x["date"] == "2020-04-01")
+        self.assertEqual(hit["value"], "19077.992")                       # the keyless graph CSV
+        with open(os.path.join(out, "data", "fred", "request.json"), encoding="utf-8") as f:
+            req = json.load(f)
+        self.assertTrue(req["keyless"])                                  # the series carry no source/copyright
+        self.assertIn("network secret", req["acquired"])
+        self.assertTrue(any("/fred/v2/release/observations" in u for u in req["requests"]))
+        self.assertTrue(any("fredgraph" in u for u in req["requests"]))
+        self.assertFalse([u for u in req["requests"] if "api.stlouisfed.org/fred/" in u and "/v2/" not in u])
+        with open(os.path.join(out, "data", "fred", "README.md"), encoding="utf-8") as f:
+            readme = f.read()
+        self.assertIn("This product uses the FRED", readme)              # the API was used
+        self.assertIn("keyless graph downloads", readme)
+
+    def test_16c_network_secret_cannot_serve_v1(self):
+        env = {**CLOUD, "DATA_ANALYST_KEY_PROXY": "FRED_API_KEY"}
+        code, r = self.check(FULL, env=env)                              # first release, GeoFRED, calendar: v1
+        self.assertEqual(r["route"], "cloud_secret", r)
+        self.assertIn("v2", r["message"])
+        self.assertIn("only in the URL", r["message"])
+        self.assertNotIn("release 53 observations", r["message"])       # v2 is covered by the secret
+        self.assertIn("Set FRED_API_KEY as an environment variable", r["message"])
+        self.assertNotIn("add a network secret", r["message"])
+        code, r, out = self.fetch(FULL, env=env)
+        self.assertEqual((code, r["route"]), (4, "cloud_secret"), r)
+        self.assertIn("only in the URL", r["message"])
+        code, r = self.check(PIPE, env=env)                              # no whole release: the secret is no use
+        self.assertEqual(r["route"], "api_keyless", r)
+        self.assertIn("reaches only FRED API v2", r["message"])
+        self.assertTrue(r["next_command"].endswith("--no-key"))
+        code, r = self.cli("--search", "potential gdp", env=env)
+        self.assertEqual((code, r["status"]), (4, "needs_key"))
+        self.assertIn("network secret cannot add", r["message"])
+        code, r = self.cli("--describe", "GDPC1", env=env)                # keyless, never v1 with no key
+        self.assertEqual(r["series"][0]["metadata_source"], "fredgraph.xlsx (keyless)")
+
+    def test_16d_refused_network_secret(self):
+        """v2 answers 401: a named secret is wrong (check it); in auto mode there is none (same as no key, and a
+        network secret is offered because the request's only key-only part is a whole release)."""
+        with open(os.path.join(FIX, "index.json"), encoding="utf-8") as f:
+            idx = {k: (os.path.join(FIX, v) if isinstance(v, str) else v) for k, v in json.load(f).items()}
+        idx["GET https://api.stlouisfed.org/fred/v2/release/observations?release_id=53&format=json&limit=1"] = {
+            "status": 401, "body": '{"code":401,"message":"Missing or invalid credentials."}'}
+        fx = os.path.join(self.home, "fixtures_401")
+        os.makedirs(fx)
+        with open(os.path.join(fx, "index.json"), "w", encoding="utf-8") as f:
+            json.dump(idx, f)
+        sp, out = self.write_spec(SECRET)
+        run = lambda mode: testkit.run(["--source", "fred", sp, "--out", out, "--check"], fx,
+                                       {**CLOUD, "DATA_ANALYST_KEY_PROXY": mode}, self.home)
+        code, r = run("FRED_API_KEY")
+        self.assertEqual((r["route"], r["key_ok"]), ("cloud_secret", False), r)
+        self.assertIn("missing or wrong", r["message"])
+        code, r = run("auto")
+        self.assertEqual((r["route"], r["key_ok"]), ("cloud_secret", False), r)
+        self.assertIn("no network secret for api.stlouisfed.org answered", r["message"])
+        self.assertIn("add a network secret for api.stlouisfed.org", r["message"])
+
 
 class TestFredUnits(unittest.TestCase):
     @classmethod
@@ -408,6 +485,10 @@ class TestFredUnits(unittest.TestCase):
         needs = self.f.key_only_needs(s)
         self.assertEqual(len(needs), 4)
         self.assertEqual(self.f.key_only_needs(self.f.norm_spec(ASOF)), [])
+        gaps = self.f.secret_gaps(s)                       # what a network secret (v2 only) cannot serve
+        self.assertEqual(len(gaps), 3)
+        self.assertFalse([g for g in gaps if "v2" in g])
+        self.assertEqual(self.f.secret_gaps(self.f.norm_spec(SECRET)), [])
 
     def test_22_graph_url(self):
         u = self.api.graph_url("GDPC1", start="2020-04-01", vintage_dates=["2020-08-27", "2021-07-29"])
