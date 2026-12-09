@@ -327,9 +327,34 @@ class TestIpums(PackTest):
         self.assertEqual(list(stats.design_matrix(d, categorical=["g"]).columns), ["const", "g[b]"])
         # CPS basic monthly records have no ASECWT: rep_se falls back to WTFINL
         m = pd.DataFrame({"y": [1.0, 2.0], "WTFINL": [1.0, 1.0], "ASECWT": [None, None],
-                          "REPWTP1": [1.0, 1.0], "REPWTP2": [1.0, 1.0]})
+                          **{f"REPWTP{i}": [1.0, 1.0] for i in range(1, 161)}})
         est, se = stats.rep_se(m, lambda d, wt: stats.wmean(d["y"], d[wt]), "cps")
         self.assertEqual((est, se), (1.5, 0.0))
+
+    def test_replicate_se_needs_the_full_set(self):
+        # A7: 4/R is the SDR factor for the survey's full set (ACS 80, CPS ASEC 160), not for the columns present
+        import numpy as np
+        import pandas as pd
+        stats = _stats(self.pack_dir)
+        rng = np.random.default_rng(1)
+        n = 400
+        df = pd.DataFrame({"y": rng.normal(50000, 20000, n), "z": rng.normal(size=n), "PERWT": rng.uniform(50, 150, n)})
+        df = pd.concat([df, pd.DataFrame({f"REPWTP{i}": df.PERWT * rng.uniform(0.3, 1.7, n) for i in range(1, 81)})],
+                       axis=1)
+        mean = lambda d, wt: stats.wmean(d["y"], d[wt])
+        est, se = stats.rep_se(df, mean, "usa")
+        self.assertGreater(se, 0)
+        half = df.drop(columns=[f"REPWTP{i}" for i in range(41, 81)])
+        with self.assertRaisesRegex(ValueError, "40 of the 80"):
+            stats.rep_se(half, mean, "usa")
+        with self.assertRaisesRegex(ValueError, "80 of the 160"):       # an ACS-sized set passed as CPS ASEC
+            stats.rep_se(df.rename(columns={"PERWT": "ASECWT"}), mean, "cps")
+        gap = df.rename(columns={"REPWTP80": "REPWTP81"})                # 80 columns, but not 1..80
+        with self.assertRaisesRegex(ValueError, "REPWTP80"):
+            stats.rep_se(gap, mean, "usa")
+        self.assertEqual(len(stats.wls(df, "y", ["z"], se="replicate")), 2)
+        with self.assertRaisesRegex(ValueError, "40 replicate"):
+            stats.wls(half, "y", ["z"], se="replicate")
 
     def test_health_survey_recodes(self):
         stats = _stats(self.pack_dir)

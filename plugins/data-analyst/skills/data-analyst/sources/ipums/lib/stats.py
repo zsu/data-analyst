@@ -468,6 +468,29 @@ def fmt_dollars(x, digits=0):
 
 
 # ---------------------------------------------------------------- standard errors
+REPLICATES = {"usa": 80, "cps": 160}        # the full replicate set: ACS 80, CPS ASEC 160
+
+
+def _replicates(df: pd.DataFrame, prefix: str, expected: tuple[int, ...]) -> list[str]:
+    """The replicate-weight columns <prefix>1..R, R one of `expected`. The factor 4/R belongs to the survey's
+    full set: a partial set (columns dropped to save size, a truncated file) is refused, never used with its
+    own count."""
+    reps = sorted((c for c in df.columns if re.fullmatch(rf"{prefix}\d+", str(c))), key=lambda c: int(c[len(prefix):]))
+    if not reps:
+        return reps
+    want = " or ".join(str(n) for n in expected)
+    if len(reps) not in expected:
+        only = f"{len(reps)} of the {expected[0]}" if len(expected) == 1 else f"{len(reps)} replicate"
+        raise ValueError(f"only {only} {prefix} columns are in the data (the full set is {want}: ACS 80, CPS ASEC "
+                         f"160): the replicate standard error needs every one. Extract {prefix} again without "
+                         "dropping columns.")
+    missing = [f"{prefix}{i}" for i in range(1, len(reps) + 1) if f"{prefix}{i}" not in df.columns]
+    if missing:
+        raise ValueError(f"the replicate columns are not {prefix}1..{prefix}{len(reps)}: {', '.join(missing[:5])} "
+                         "missing. Extract the full set again.")
+    return reps
+
+
 def rep_se(df: pd.DataFrame, estimator: Callable, collection: str, weight: str | None = None,
            prefix: str = "REPWTP") -> tuple[float, float]:
     """Replicate-weight SE (successive difference replication), the Census-recommended method.
@@ -481,7 +504,7 @@ def rep_se(df: pd.DataFrame, estimator: Callable, collection: str, weight: str |
     if not weight:                   # CPS: ASECWT on ASEC records, WTFINL on basic monthly ones (ASECWT empty)
         asec = "ASECWT" in df and df["ASECWT"].notna().any()
         weight = {"usa": "PERWT", "cps": "ASECWT" if asec else "WTFINL"}[collection]
-    reps = [c for c in df.columns if re.fullmatch(rf"{prefix}\d+", c)]
+    reps = _replicates(df, prefix, (REPLICATES[collection],))
     if not reps:
         raise ValueError(f"No {prefix}1..n columns: add REPWTP (person estimates) or REPWT with weight='HHWT' "
                          "(ACS) or 'ASECWTH' (CPS ASEC) and prefix='REPWT' (household estimates) to the extract to use rep_se() (ACS and CPS ASEC "
@@ -683,7 +706,7 @@ def wls(df: pd.DataFrame, y: str, numeric: list[str] = (), categorical: list[str
         return b
     b = fit(w)
     if se == "replicate":
-        reps = [c for c in d.columns if re.fullmatch(rf"{rep_prefix}\d+", c)]
+        reps = _replicates(d, rep_prefix, tuple(REPLICATES.values()))
         if not reps:
             raise ValueError("se='replicate' needs REPWTP1..n columns in the extract (NHIS and MEPS have none: "
                              "use se='cluster' with cluster='DPSU' from survey_design())")
