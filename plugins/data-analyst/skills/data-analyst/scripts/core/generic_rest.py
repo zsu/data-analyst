@@ -562,7 +562,8 @@ def fetch_request(client: Client, ep: dict, params: dict, max_rows: int | None =
         if len(rows) >= limit:
             # more rows exist when the API says so, or when the page came back as full as we asked (for paging
             # types that cap each page; a "none" endpoint returns everything at once, so a full limit is the end)
-            meta["truncated"] = ((meta["total"] or 0) > limit or
+            # ... and always when rows are dropped here: a short last page can still carry past the limit
+            meta["truncated"] = ((meta["total"] or 0) > limit or len(rows) > limit or
                                  (kind != "none" and len(got) >= asked) or (kind == "none" and len(got) > limit))
             rows = rows[:limit]
             break

@@ -1677,6 +1677,40 @@ class TestUnstablePaging(unittest.TestCase):
         self.assertTrue(any(n.startswith("items" + gr.INCOMPLETE) and "reports 9" in n for n in notes), notes)
 
 
+    def test_a_short_last_page_that_passes_max_rows_is_a_cut(self):
+        """A13: page or cursor paging with no total: pages of 4 and 3 against max_rows 5. Seven rows came, five are
+        kept: two were dropped, so the table is cut even though the last page was not full."""
+        P = {"id": "t", "title": "T", "auth": {"required": "none", "placement": "none"}, "limits": {},
+             "routes": {"api": {"base": "https://example.gov"}}}
+        for paging, urls in (
+                ({"type": "page", "page_param": "page", "size_param": "n", "size": 4},
+                 ("https://example.gov/items?page=1&n=4", "https://example.gov/items?page=2&n=4")),
+                ({"type": "cursor", "cursor_param": "c", "next": "next", "size_param": "n", "size": 4},
+                 ("https://example.gov/items?n=4", "https://example.gov/items?n=4&c=K"))):
+            eps = {"base_url": "https://example.gov", "endpoints": {"q": {
+                "path": "/items", "records": "results", "paging": paging}}}
+            pack = Pack("t", "", P, eps, None)
+            with tempfile.TemporaryDirectory() as t:
+                json.dump({f"GET {urls[0]}": "p1.json", f"GET {urls[1]}": "p2.json"},
+                          open(os.path.join(t, "index.json"), "w"))
+                json.dump({"next": "K", "results": [{"id": i} for i in range(4)]}, open(os.path.join(t, "p1.json"), "w"))
+                json.dump({"results": [{"id": i} for i in range(4, 7)]}, open(os.path.join(t, "p2.json"), "w"))
+                with mock.patch.dict(os.environ, {"DATA_ANALYST_FIXTURES": t}):
+                    tables, notes = gr.fetch(pack, {"requests": [{"name": "items", "endpoint": "q", "max_rows": 5}]})
+            self.assertEqual(len(tables["items"]), 5, paging["type"])
+            self.assertTrue(any("stopped at 5 rows" in n for n in notes), (paging["type"], notes))
+            # exactly max_rows rows and a short last page: nothing was dropped, no cut
+            with tempfile.TemporaryDirectory() as t:
+                json.dump({f"GET {urls[0]}": "p1.json", f"GET {urls[1]}": "p2.json"},
+                          open(os.path.join(t, "index.json"), "w"))
+                json.dump({"next": "K", "results": [{"id": i} for i in range(4)]}, open(os.path.join(t, "p1.json"), "w"))
+                json.dump({"results": [{"id": 4}]}, open(os.path.join(t, "p2.json"), "w"))
+                with mock.patch.dict(os.environ, {"DATA_ANALYST_FIXTURES": t}):
+                    tables, notes = gr.fetch(pack, {"requests": [{"name": "items", "endpoint": "q", "max_rows": 5}]})
+            self.assertEqual(len(tables["items"]), 5)
+            self.assertFalse(any("stopped at" in n for n in notes), (paging["type"], notes))
+
+
 class TestAltUploadNames(unittest.TestCase):
     def test_agency_file_name_matches_the_item(self):
         with tempfile.TemporaryDirectory() as t:
