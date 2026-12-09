@@ -36,6 +36,7 @@
       "records": "results",
       "total": "count",
       "paging": {"type": "page", "page_param": "page", "size_param": "per_page", "size": 1000, "start": 1},
+      "unique_key": "document_number",
       "max_rows": 10000,
       "missing": [""]
     },
@@ -65,6 +66,7 @@
       "records": "results",
       "total": "count",
       "paging": {"type": "page", "page_param": "page", "size_param": "per_page", "size": 1000, "start": 1},
+      "unique_key": "document_number",
       "max_rows": 10000
     },
     "document_counts": {

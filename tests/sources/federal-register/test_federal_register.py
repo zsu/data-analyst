@@ -53,6 +53,41 @@ class TestFederalRegister(PackTest):
         facet = ad.normalize({}, {"path": "/documents/facets/yearly"}, [{"2019-01-01.count": 7, "2019-01-01.name": "2019"}])
         self.assertEqual(facet, [{"key": "2019-01-01", "name": "2019", "count": 7}])
 
+    def test_a_repeat_across_pages_marks_the_list_incomplete(self):
+        """A16: a document repeated on two pages means another was skipped. The repeat was dropped without a
+        note, so a list missing a document was reported complete."""
+        import json
+        from core import generic_rest as gr, packs
+        pack = packs.load("federal-register")
+
+        class Resp:
+            def __init__(self, d):
+                self.body, self._d = json.dumps(d).encode(), d
+
+            def json(self):
+                return self._d
+
+        class Client:
+            name = "fr"
+
+            def __init__(self, repeat):
+                self.repeat = repeat
+
+            def request(self, method, path, q=None, json_body=None):
+                page = int(q["page"])
+                docs = {1: [f"2024-{i:05d}" for i in range(1000)],
+                        2: ([f"2024-{i:05d}" for i in range(1000, 1500)] if not self.repeat else
+                            ["2024-00999"] + [f"2024-{i:05d}" for i in range(1001, 1500)])}.get(page, [])
+                return Resp({"count": 1500, "results": [{"document_number": d, "title": "x"} for d in docs]})
+        spec = {"requests": [{"name": "rules", "endpoint": "documents", "params": {"conditions[type][]": "RULE"}}]}
+        tables, notes = gr.fetch(pack, spec, client=Client(repeat=True))
+        ids = [r["document_number"] for r in tables["rules"]]
+        self.assertEqual((len(ids), len(set(ids)), "2024-01000" in ids), (1499, 1499, False))
+        self.assertTrue(any(n.startswith("rules" + gr.INCOMPLETE) and "came back twice" in n for n in notes), notes)
+        tables, notes = gr.fetch(pack, spec, client=Client(repeat=False))
+        self.assertEqual(len(tables["rules"]), 1500)
+        self.assertFalse(any(gr.INCOMPLETE in n for n in notes), notes)
+
     def test_bad_facet_is_fix_spec(self):
         bad = {"requests": [{"name": "x", "endpoint": "document_counts", "params": {"facet": "decade"}}]}
         code, r = self.check(bad)
