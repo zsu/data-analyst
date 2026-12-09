@@ -220,6 +220,20 @@ class TestTreasuryUnits(unittest.TestCase):
         kept = f._apply_filter(rows, "record_date:gte:2020-01-01,type:in:(Bills,Notes),record_date:lte:2025-09-30")
         self.assertEqual(kept, [rows[1]])
 
+    def test_a_month_with_no_value_makes_the_period_incomplete(self):
+        # A12: a month whose amount is empty (the API's "null") was counted as observed
+        import numpy as np
+        import pandas as pd
+        ts = load("treasury_pack_tstats", os.path.join(PACK, "lib", "tstats.py"))
+        d = pd.DataFrame({"record_date": pd.date_range("2023-10-31", periods=12, freq="ME"), "amt": 100.0})
+        full = ts.period_sum(d, "FY", ["amt"]).iloc[0]
+        self.assertEqual((full["amt"], full["n_obs"], bool(full["complete"])), (1200.0, 12, True))
+        d.loc[5, "amt"] = np.nan                                         # March 2024
+        gap = ts.period_sum(d, "FY", ["amt"]).iloc[0]
+        self.assertEqual((gap["amt"], gap["n_obs"], bool(gap["complete"])), (1100.0, 11, False))
+        mean = ts.period_mean(d, "FY", ["amt"]).iloc[0]
+        self.assertEqual((mean["n_months"], bool(mean["complete"])), (11, False))
+
     def test_period_sum_refuses_cumulative_columns(self):
         import pandas as pd
         ts = load("treasury_pack_tstats", os.path.join(PACK, "lib", "tstats.py"))

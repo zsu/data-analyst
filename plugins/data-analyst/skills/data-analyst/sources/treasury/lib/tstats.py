@@ -127,6 +127,15 @@ def _warn_incomplete(res: pd.DataFrame, label: str, key: str, have: str | None =
     return res
 
 
+def _months_with_values(d: pd.DataFrame, keys: list, cols: list[str], res: pd.DataFrame) -> list[int]:
+    """Per period, the distinct months that have a value in every one of cols: a month whose amount is empty (the
+    API's "null", an unreadable cell) is not an observed month, or a year short of one month would pass as
+    complete."""
+    have = d[d[cols].notna().all(axis=1)].groupby(keys, dropna=False)["year_month"].nunique()
+    idx = pd.MultiIndex.from_frame(res[keys]) if len(keys) > 1 else pd.Index(res[keys[0]])
+    return have.reindex(idx).fillna(0).astype(int).tolist()
+
+
 END_SLACK_DAYS = 4      # daily data may end up to 4 days before a period's last day (weekend + holiday)
 
 
@@ -177,7 +186,7 @@ def period_mean(df: pd.DataFrame, freq: str, cols: list[str], by: list[str] | No
     g = d.groupby((by or []) + [key], dropna=False)
     res = g[cols].mean().reset_index()
     res["n_obs"] = g.size().values
-    res["n_months"] = g["year_month"].nunique().values
+    res["n_months"] = _months_with_values(d, (by or []) + [key], cols, res)
     res["last_obs"] = g[date_col].max().values
     exp = expect or _MONTHS[freq]
     res["complete"] = (res["n_months"] >= exp) & _reaches_end(d, date_col, key, res[key], res["last_obs"])
@@ -199,7 +208,7 @@ def period_sum(df: pd.DataFrame, freq: str, cols: list[str], by: list[str] | Non
     key = _KEY[freq]
     g = d.groupby((by or []) + [key], dropna=False)
     res = g[cols].sum(min_count=1).reset_index()
-    res["n_obs"] = g["year_month"].nunique().values
+    res["n_obs"] = _months_with_values(d, (by or []) + [key], cols, res)
     res["last_obs"] = g[date_col].max().values
     exp = expect or _MONTHS[freq]
     res["complete"] = (res["n_obs"] >= exp) & _reaches_end(d, date_col, key, res[key], res["last_obs"])
