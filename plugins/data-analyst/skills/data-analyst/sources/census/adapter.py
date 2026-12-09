@@ -1081,7 +1081,9 @@ def manual_items(spec, pack):
 
 def _dcg_csv(path: str) -> list[dict]:
     """A data.census.gov "Download Table" CSV: one row per label, columns "<geography>!!<measure>". Returned long:
-    label, geography, measure, value (a number: commas, %, ± removed; empty when not one) and value_text."""
+    label, geography, measure, value (a number: commas, %, ± removed; empty when not one), value_text and
+    value_flag. An open-ended cell is not an exact figure: "250,000+" keeps value 250000 (a lower bound) and
+    "2,500-" keeps an empty value, and value_flag says so for both."""
     import csv
     from core.http import DataError
     with open(path, encoding="utf-8-sig", newline="") as f:
@@ -1100,8 +1102,13 @@ def _dcg_csv(path: str) -> list[dict]:
                 val = float(num) if num else ""
             except ValueError:
                 val = ""
+            flag = ""
+            if re.fullmatch(r"[\d,.]*\d\+", t):
+                flag = f"open-ended: {t[:-1]} or more (top-coded; value is the bound, not an estimate)"
+            elif re.fullmatch(r"[\d,.]*\d-", t):
+                flag = f"open-ended: {t[:-1]} or less (bottom-coded; no value)"
             out.append({"label": label, "geography": geo.strip(), "measure": measure.replace("!!", " ").strip(),
-                        "value": val, "value_text": t})
+                        "value": val, "value_text": t, "value_flag": flag})
     return out
 
 

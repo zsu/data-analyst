@@ -75,6 +75,32 @@ class TestCensus(PackTest):
     source = "census"
     sample_spec = SPEC
 
+
+    def test_table_csv_marks_open_ended_values(self):
+        # A10: "250,000+" was read as the exact number 250000 with nothing but value_text to tell
+        import tempfile
+        ad = load_pack_module("census")
+        text = ('"Label (Grouping)","Atherton town, California!!Estimate","Atherton town, California!!Margin of Error"\n'
+                '"Median household income","250,000+","***"\n'
+                '"Median gross rent","100-","±12"\n'
+                '"Households","2,321","±95"\n')
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "table.csv")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+            rows = ad._dcg_csv(p)
+        est = {r["label"]: r for r in rows if r["measure"] == "Estimate"}
+        top = est["Median household income"]
+        self.assertEqual((top["value"], top["value_text"]), (250000.0, "250,000+"))       # as before
+        self.assertIn("or more", top["value_flag"])
+        low = est["Median gross rent"]
+        self.assertEqual((low["value"], low["value_text"]), ("", "100-"))                 # as before
+        self.assertIn("or less", low["value_flag"])
+        self.assertEqual((est["Households"]["value"], est["Households"]["value_flag"]), (2321.0, ""))
+        moe = {r["label"]: r for r in rows if r["measure"] == "Margin of Error"}
+        self.assertEqual((moe["Households"]["value"], moe["Households"]["value_flag"]), (95.0, ""))
+        self.assertEqual(len(rows), 6)
+
     def test_check_without_key_is_run_setup(self):
         code, r = self.check(SPEC, env=LOCAL)
         self.assertEqual(code, 0, r)
