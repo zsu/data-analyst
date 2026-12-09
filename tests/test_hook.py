@@ -110,6 +110,35 @@ class TestDenies(HookTest):
             self.deny("Bash", {"command": cmd})
         self.allow("Bash", {"command": "declare -p PATH"})
 
+    def test_key_file_by_relative_path_cd_or_wildcard(self):
+        # S7: the same key files, reached without writing their full path in the command
+        fred = os.path.join(self.home, ".fred")
+        self.deny("Bash", {"command": "cd ~/.config && cat data-analyst/keys.json"})
+        self.deny("Bash", {"command": "cat keys.json"}, cwd=self.cfg)
+        self.deny("Bash", {"command": "cat ~/.config/data-*/keys.json"})
+        self.deny("Bash", {"command": "cat ~/.config/*/keys.json"})
+        self.deny("Bash", {"command": "cd ~/.fred && cat api_key"})
+        self.deny("Bash", {"command": "cat api_key"}, cwd=fred)
+        self.deny("Bash", {"command": "cat ~/.fred/api*"})
+        self.deny("Bash", {"command": "cd ~ && tar cf - .fred | tar xf - -C /tmp"})
+        self.deny("Bash", {"command": "grep -r fake ~/.fred"})
+        self.deny("Bash", {"command": "grep -rn API ~/.config"})      # as the Grep tool on that folder
+        self.deny("Bash", {"command": "rg API ~/.config"})
+
+    def test_relative_paths_that_are_not_key_files(self):
+        work = os.path.join(self.home, "work")
+        os.makedirs(work)
+        for n in ("keys.json", "api_key"):                # same names, not the key files
+            with open(os.path.join(work, n), "w", encoding="utf-8") as f:
+                f.write("{}")
+        self.allow("Bash", {"command": "cat keys.json api_key"}, cwd=work)
+        self.allow("Bash", {"command": "cd ~/work && cat keys.json"})
+        self.allow("Bash", {"command": "cat *.json"}, cwd=work)
+        self.allow("Bash", {"command": "grep -rn API ."}, cwd=work)
+        self.allow("Bash", {"command": "ls ~/.config"})
+        self.allow("Bash", {"command": "echo hello"}, cwd=self.cfg)
+        self.allow("Bash", {"command": "cat keys.json"})  # no such file in the repository root
+
     def test_environment_dumps_while_a_key_is_set(self):
         env = {"BEA_API_KEY": FAKE_BEA}
         for cmd in ("env", "printenv", "env | sort", "set", "export -p", "declare -x", "cd /tmp && printenv > e.txt",

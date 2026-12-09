@@ -5,7 +5,8 @@ The skill's rule (SKILL.md: keys are never printed or looked for) as a check the
 call. It denies:
   - Read / Grep / NotebookRead of a key file: keys.json (and its folder), ~/.<home>/api_key, the file a
     <ENV>_FILE variable names, and Claude Code's settings.json while its "env" block holds a pack key
-  - shell commands (Bash, PowerShell) that name such a file, expand a key variable ($FRED_API_KEY,
+  - shell commands (Bash, PowerShell) that name such a file (also by a relative path, after a cd, or through a
+    wildcard), search a folder holding one, expand a key variable ($FRED_API_KEY,
     $env:FRED_API_KEY, %FRED_API_KEY%, os.environ["FRED_API_KEY"], ...), dump the whole environment while a
     key is set (env, printenv, export -p, gci env:, os.environ, ...), or run code that calls the skill's
     key helpers (find_key, secret_values, ...)
@@ -174,6 +175,40 @@ def _path_refs(text: str, s: Secrets) -> str | None:
     return None
 
 
+CD = re.compile(r"(?i)(?:^|[;&|(\n])\s*(?:cd|pushd|chdir|Set-Location|sl)\s+(?:-\S+\s+)*['\"]?([^\s;&|'\")]+)")
+SEARCHES = re.compile(r"(?i)\b(?:rg|ag|ack|Select-String|sls)\b|\b[ef]?grep\b[^|;&\n]*\s-[a-zA-Z]*[rR]|"
+                      r"\bfindstr\b[^|;&\n]*\s/s\b")
+
+
+def _reaches_key_file(cmd: str, s: Secrets, cwd: str | None) -> str | None:
+    """Does a word of the command resolve to a key file or its folder? Covers what the text rules miss: a
+    path relative to the working folder or to a folder the command changes to (cd ~/.config && cat
+    data-analyst/keys.json), and a wildcard (~/.config/data-*/keys.json). A recursive text search of a folder
+    that holds a key file counts too, as it does for the search tool."""
+    bases = [norm(cwd or os.getcwd())]
+    for m in CD.finditer(cmd):
+        bases.append(norm(m.group(1), bases[-1]))
+    homes = {os.path.dirname(f) for f in s.files if os.path.basename(f) == "api_key"}
+    search = bool(SEARCHES.search(cmd))
+    words = [w for w in re.findall(r"[^\s;&|()<>`'\"=,]+", cmd) if not w.startswith("-")][:200]
+    for w in dict.fromkeys(words):
+        relative = not os.path.isabs(os.path.expandvars(os.path.expanduser(w)))
+        for b in (bases if relative else bases[:1]):
+            paths = [norm(w, b)]
+            if any(ch in w for ch in "*?["):
+                full = os.path.expandvars(os.path.expanduser(w))
+                paths = [norm(g) for g in glob.glob(full if os.path.isabs(full) else os.path.join(b, full))[:200]]
+            for p in paths:
+                if relative and not os.path.lexists(p):
+                    continue                          # an ordinary word (cat, hello), not a file there
+                hit = s.secret_path(p) or ("an api_key folder" if p in homes else None)
+                if not hit and search and os.path.isdir(p):
+                    hit = s.holds_secret(p)
+                if hit:
+                    return hit
+    return None
+
+
 def _expands_key(cmd: str, s: Secrets) -> str | None:
     bare = _unquoted(cmd)
     for n in s.names:
@@ -207,10 +242,13 @@ def _runs_code(cmd: str) -> bool:
     return not SEARCH_ONLY.search(cmd) or bool(re.search(r"<<|\bpython|\bpy\b|\bnode\b|>", cmd))
 
 
-def check_command(cmd: str, s: Secrets) -> str | None:
+def check_command(cmd: str, s: Secrets, cwd: str | None = None) -> str | None:
     hit = _path_refs(cmd, s)
     if hit:
         return f"it names {hit} (searching source code for this text? use the search tool, not a shell command)"
+    hit = _reaches_key_file(cmd, s, cwd)
+    if hit:
+        return f"it reaches {hit}"
     hit = _expands_key(cmd, s)
     if hit:
         return f"it reads {hit}"
@@ -269,7 +307,7 @@ def decide(event: dict) -> str | None:
     if tool in ("Bash", "PowerShell", "shell", "local_shell", "exec_command"):
         cmd = ti.get("command")
         cmd = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd or "")
-        return check_command(cmd, s)
+        return check_command(cmd, s, cwd)
     if tool == "apply_patch":
         text = str(ti.get("command") or ti.get("patch") or ti.get("input") or "")
         paths = [norm(m, cwd) for m in re.findall(r"(?m)^\*\*\* (?:Add|Update) File:\s*(.+?)\s*$", text)]
