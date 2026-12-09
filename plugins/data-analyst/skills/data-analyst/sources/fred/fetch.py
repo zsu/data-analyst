@@ -43,8 +43,8 @@ spec.json:
   "vintage": "latest" | {"as_of": ["2020-07-30", "2021-07-29"]} | "first_release" | "all",
   "regional": [{"series_id": "CAUR", "region_type": "state", "date": "2025-01-01"}],  # GeoFRED, needs a key
   "release_dates": {"release_id": 50, "start": "2026-10-01", "end": "2026-12-31"},     # calendar, needs a key
-  "release_observations": [{"release_id": 53, "limit": 10000, "max_pages": 2,
-                            "series": ["A191RL1Q225SBEA"]}]                          # v2, needs a key
+  "release_observations": [{"release_id": 53, "limit": 500000, "max_pages": 2,     # v2, needs a key; pages run
+                            "series": ["A191RL1Q225SBEA"]}]     # in series-ID order, series filters afterwards
 }
 Vintages: "as_of" works with or without a key (ALFRED); "first_release" and "all" need a key.
 Per series, also (they do not change the download): "source" (the agency, for the citation) and

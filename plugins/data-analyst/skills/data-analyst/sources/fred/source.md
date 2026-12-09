@@ -24,7 +24,7 @@ cross-sections (GeoFRED), and FRED's release calendar.
 | Vintage dates | `--vintagedates ID` | required |
 | GeoFRED cross-section | spec `regional`: `[{"series_id": "CAUR", "region_type": "state", "date": "2025-01-01"}]` (group found from any member) | required |
 | Release calendar | `--release-dates [ID] [--start D --end D]` (20 rows shown) or spec `release_dates` → `release_dates.csv` | required |
-| Whole release | spec `release_observations`: `[{"release_id": 53, "limit": 10000, "max_pages": 5, "series": [IDs]}]` (FRED API v2, cursor-paged) | required |
+| Whole release | spec `release_observations`: `[{"release_id": 53, "limit": 500000, "max_pages": 5, "series": [IDs]}]` (FRED API v2, cursor-paged in series-ID order; `series` filters after the download) | required |
 Common releases: 10 CPI, 50 Employment Situation, 53 GDP, 18 H.15 interest rates. Verified IDs by topic
 (output, prices, labor, rates, budget, income, recessions, states): docs/series.md.
 
@@ -103,7 +103,8 @@ fiscal_year, first/last date, n_obs, n_missing, n_future, source, release, copyr
   `CUURS12ASA0`, `CUURA207SA0` (Chicago) is `CUURS23ASA0`; the values are identical (checked 2026-10-22), but
   the bls pack and data.bls.gov answer "not found" for the FRED ID. Current codes: BLS's cu.area list.
 - GeoFRED: trust the date key; the title can name a later month. `release_observations` stops after
-  `max_pages` (README notes the next cursor); filter with `series`.
+  `max_pages` pages of `limit` observations (README notes the next cursor). Pages run in series-ID order and
+  `series` only filters what was downloaded: a named series not reached or cut is reported as a problem.
 - Choices that change headline numbers, benchmarks, report layout: docs/analysis_patterns.md. API details
   and errors (checked live): docs/fred_api.md.
 

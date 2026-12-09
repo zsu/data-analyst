@@ -93,4 +93,5 @@ this file when a download fails or a request needs a parameter the spec does not
   on v2 (`release_id=53&limit=1`), fetches whole releases with it and the series keyless, and asks for a key
   stored as `FRED_API_KEY` for vintages, GeoFRED, search and the calendar. v2 error
   bodies arrive gzip-compressed even without `Accept-Encoding`. Release 53 (GDP) holds thousands of series:
-  cap with `limit`, `max_pages` and a `series` filter.
+  pages run in series-ID order and hold `limit` observations (1 to 500,000), so the download ends after
+  `limit` x `max_pages` observations. A `series` filter is applied afterwards and does not shorten the walk.
