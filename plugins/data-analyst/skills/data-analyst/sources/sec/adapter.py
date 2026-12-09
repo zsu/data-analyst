@@ -312,7 +312,7 @@ def fetch(spec, pack, route):
             elif kind == "full_text_search":
                 q = {k: params[k] for k in ("q", "forms", "startdt", "enddt", "ciks") if params.get(k)}
                 rows, total = _efts_all(c, q, limit)
-                if total and total > len(rows):
+                if total and (total > len(rows) or total >= 10000):     # 10,000 reported means "10,000 or more"
                     notes.append(gr.incomplete_note(name, f"{len(rows):,} of {total:,}{'+' if total >= 10000 else ''} "
                                                     "matching documents; narrow the dates or forms (the index returns "
                                                     "at most 10,000)."))
@@ -321,7 +321,7 @@ def fetch(spec, pack, route):
                 q = {"forms": params.get("forms") or "4", "ciks": cik}
                 q.update({k: params[k] for k in ("startdt", "enddt") if params.get(k)})
                 docs, total = _efts_all(c, q, limit)
-                if total and total > len(docs):
+                if total and (total > len(docs) or total >= 10000):     # 10,000 reported means "10,000 or more"
                     notes.append(gr.incomplete_note(name, f"{len(docs):,} of {total:,}{'+' if total >= 10000 else ''} "
                                                     "matching filings (max_rows, or the index's 10,000 limit); narrow "
                                                     "the dates or forms."))

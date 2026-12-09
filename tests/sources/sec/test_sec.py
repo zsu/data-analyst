@@ -85,6 +85,28 @@ class TestSec(PackTest):
         self.assertEqual(len(tables["f4"]), 2)
         self.assertTrue(any(n.startswith("f4" + gr.INCOMPLETE) and "2 of 57" in n for n in notes), notes)
 
+    def test_search_at_the_index_limit_is_incomplete(self):
+        """A15: the index reports 10,000 for "10,000 or more" and returns at most 10,000 documents, so a search
+        that fills the limit holds exactly as many rows as the reported total and still is not every match."""
+        from unittest import mock
+        from core import generic_rest as gr, packs
+        pack = packs.load("sec")
+        ad = pack.adapter
+        docs = [{"adsh": f"0000000000-25-{i:06d}", "form": "4", "file_date": "2025-02-01", "period_ending": "",
+                 "ciks": "0000320193; 0000000001",
+                 "display_names": "APPLE INC (CIK 0000320193); DOE JANE (CIK 0000000001)"} for i in range(10000)]
+        for ep, params in (("full_text_search", {"q": "revenue", "forms": "10-K"}), ("insider_filings", {"cik": "320193"})):
+            spec = {"requests": [{"name": "t", "endpoint": ep, "params": params}]}
+            with mock.patch.object(ad, "_efts_all", return_value=(list(docs), 10000)), \
+                    mock.patch.object(ad, "resolve_cik", return_value="0000320193"):
+                tables, notes = ad.fetch(spec, pack, "api")
+            self.assertTrue(any(n.startswith("t" + gr.INCOMPLETE) and "10,000+" in n for n in notes), (ep, notes))
+            # a search the index counts exactly and returns in full stays complete
+            with mock.patch.object(ad, "_efts_all", return_value=(docs[:57], 57)), \
+                    mock.patch.object(ad, "resolve_cik", return_value="0000320193"):
+                tables, notes = ad.fetch(spec, pack, "api")
+            self.assertFalse(any(gr.INCOMPLETE in n for n in notes), (ep, notes))
+
     def test_user_agent_never_github(self):
         from core import packs
         ad = packs.load("sec").adapter
