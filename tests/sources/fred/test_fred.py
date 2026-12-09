@@ -195,6 +195,28 @@ class TestFredCli(PackTest):
         self.assertEqual((ro[0]["date"], ro[0]["value"]), ("1929-01-01", "8.757"))
         self.assertTrue(any("max_pages" in n for n in r["notes"]))
 
+    def test_07b_release_series_filter_names_what_was_not_reached(self):
+        # A11: `series` only filters the pages downloaded. A named series the walk never reached was dropped
+        # without a word, and one cut by max_pages was reported like a whole series.
+        def run(series):
+            spec = {"description": "Release 53, two pages of five",
+                    "release_observations": [{"release_id": 53, "limit": 5, "max_pages": 2, "series": series}]}
+            sp, out = self.write_spec(spec)
+            code, r = self.cli(sp, "--out", out, env=KEY)
+            return code, r, out
+        code, r, out = run(["A001RD3A086NBEA", "GDPC1"])
+        self.assertNotEqual(code, 0, r)
+        probs = " | ".join(r["problems"])
+        self.assertRegex(probs, r"GDPC1.*not reached")
+        self.assertRegex(probs, r"A001RD3A086NBEA.*cut.*1938-01-01")
+        rs = table(out, "release_series")
+        self.assertEqual([(x["series_id"], x["n_obs"]) for x in rs], [("A001RD3A086NBEA", "10")])
+        self.assertIn("1938-01-01", rs[0]["cut"])
+        self.assertTrue(any("series-ID order" in n and "max_pages" in n for n in r["notes"]))
+        code, r, out = run(["GDPC1"])
+        self.assertNotEqual(code, 0, r)
+        self.assertRegex(" | ".join(r["problems"]), r"GDPC1.*not reached")
+
     def test_08_release_dates_command(self):
         code, r = self.cli("--release-dates", "50", "--start", "2026-10-01", "--end", "2026-12-31", "--limit", "5",
                            env=KEY)

@@ -871,27 +871,50 @@ def add_release_rows(parts: dict, ro: dict, rel: dict, series: list[dict]) -> No
     release_observations rows (one per series and date)."""
     keep = set(ro.get("series") or [])
     n = 0
+    # the walk is in series-ID order and stops after limit x max_pages observations; the series named in
+    # next_cursor is the one it stopped inside (cursor "SERIES_ID,YYYY-MM-DD"), unless that series is new
+    more = bool(rel.get("has_more"))
+    cut_id = str(rel.get("next_cursor") or "").split(",")[0].upper() if more else ""
+    found = set()
     for x in series:
         sid = str(x.get("series_id", "")).upper()
         if keep and sid not in keep:
             continue
         n += 1
+        found.add(sid)
+        dates = [o.get("date", "") for o in x.get("observations") or []]
+        cut = (f"yes: the download stopped inside this series (last date {max(dates) if dates else 'none'}); "
+               "later observations are missing") if sid == cut_id else ""
         tag_ = x.get("copyright_id", "")
         parts["release_series"].append({
             "release_id": rel.get("release_id", ro["release_id"]), "release": rel.get("name", ""), "series_id": sid,
             "title": x.get("title", ""), "units": x.get("units", ""), "frequency": x.get("frequency", ""),
             "seasonal_adjustment": x.get("seasonal_adjustment", ""), "last_updated": x.get("last_updated", ""),
             "copyright_tag": tag_, "copyright": copyright_from_tag(tag_) or copyright_status(x.get("notes"), True),
-            "n_obs": len(x.get("observations") or [])})
+            "n_obs": len(x.get("observations") or []), "cut": cut})
+        if cut and keep:
+            parts["problems"].append(f"release {ro['release_id']}: {sid} is cut at {max(dates) if dates else 'its start'}"
+                                     f" (the download stopped inside it after max_pages={ro['max_pages']} pages of "
+                                     f"{ro['limit']:,} observations): raise limit (up to 500,000) or max_pages")
         for o in x.get("observations") or []:
             v = parse_value(o.get("value"))
             parts["release_obs"].append({"release_id": rel.get("release_id", ro["release_id"]), "series_id": sid,
                                          "date": o.get("date", ""), "value": "" if v is None else repr(v)})
-    if keep and not n:
-        parts["problems"].append(f"release {ro['release_id']}: none of {sorted(keep)} in the pages downloaded")
-    if rel.get("has_more"):
+    lost = sorted(keep - found)
+    if lost and more:
+        parts["problems"].append(f"release {ro['release_id']}: {', '.join(lost)} not reached: the download stopped "
+                                 f"after max_pages={ro['max_pages']} pages of {ro['limit']:,} observations, and pages "
+                                 "run in series-ID order (`series` only filters what was downloaded). Raise limit (up "
+                                 "to 500,000) or max_pages, or fetch these IDs as ordinary series")
+    elif lost:
+        parts["problems"].append(f"release {ro['release_id']}: {', '.join(lost)} not in the release (every page was "
+                                 "downloaded); check the IDs")
+    if more:
         parts["notes"].append(f"release {ro['release_id']}: stopped after max_pages={ro['max_pages']} (more pages "
-                              f"exist; next_cursor {rel.get('next_cursor')}). Raise max_pages or filter with series.")
+                              f"exist; next_cursor {rel.get('next_cursor')}). Pages run in series-ID order, so later "
+                              f"series are missing and {cut_id or 'the last series'} may be cut (release_series.csv "
+                              "column cut). Raise limit (up to 500,000 observations a page) or max_pages; `series` "
+                              "only filters what was downloaded.")
 
 
 def graph_rows(x: dict, cols: dict[str, list[dict]]) -> list[dict]:
@@ -1040,7 +1063,7 @@ def package(parts: dict, s: dict, out: str, route: str, acquired: str, retrieved
                             ("release_series", "release_series", ["release_id", "release", "series_id", "title",
                                                                    "units", "frequency", "seasonal_adjustment",
                                                                    "last_updated", "copyright_tag", "copyright",
-                                                                   "n_obs"]),
+                                                                   "n_obs", "cut"]),
                             ("release_observations", "release_obs", ["release_id", "series_id", "date", "value"])):
         path = os.path.join(d, f"{name}.csv")
         if parts.get(key):
