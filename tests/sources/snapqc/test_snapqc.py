@@ -133,6 +133,27 @@ class TestSnapqc(PackTest):
         with self.assertRaisesRegex(Exception, "differs from FYWGT on 1 rows"):
             ad.summary_rows(ad.Database(bad, 2024, "qcfy2024", keep), None, None)
 
+    def test_summary_refuses_a_blank_unit_size_or_benefit(self):
+        # A9: a blank FSUSIZE / FSBEN was summed as 0 while the unit kept its weight
+        ad = load_pack_module("snapqc")
+        keep = lambda h: ad._ids(h) + ["FSUSIZE", "FSBEN"]
+
+        def blank(col, value=""):
+            def edit(text):
+                rows = list(csv.reader(io.StringIO(text)))
+                rows[1][rows[0].index(col)] = value
+                out = io.StringIO()
+                csv.writer(out, lineterminator="\n").writerows(rows)
+                return out.getvalue()
+            return edit
+        ok, _ = ad.summary_rows(ad.Database(rezip("qcfy2024_csv_GU_VI.zip", lambda t: t), 2024, "qcfy2024", keep),
+                                None, None)
+        self.assertTrue(ok)
+        for col, value in (("FSBEN", ""), ("FSUSIZE", ""), ("FSBEN", ".")):
+            db = ad.Database(rezip("qcfy2024_csv_GU_VI.zip", blank(col, value)), 2024, "qcfy2024", keep)
+            with self.assertRaisesRegex(Exception, f"{col} .*1 unit"):
+                ad.summary_rows(db, None, None)
+
     def test_spec_checks(self):
         for params, words in [({"fiscal_year": 2012}, "CSV files exist from FY 2014"),
                               ({"fiscal_year": 2024, "period": "per1"}, "FY 2020 only"),

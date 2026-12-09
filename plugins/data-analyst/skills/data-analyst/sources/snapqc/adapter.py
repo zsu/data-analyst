@@ -396,10 +396,23 @@ def summary_rows(db: Database, states, month) -> tuple[list[dict], list[str]]:
                             "the weights no longer follow the documented definition; not computing totals",
                             kind="api")
     groups: dict[int, list] = {}
+    unread = {"FSUSIZE": 0, "FSBEN": 0}
+
+    def number(r, col):
+        try:
+            return float(r[col])
+        except ValueError:                  # blank or not a number: never summed as 0 while the unit keeps its weight
+            unread[col] += 1
+            return 0.0
     for r in _filter(db.rows, states, month):
         f = _fips(r["STATE"])
         w = float(r["HWGT"]) if month else float(r["HWGT"]) / len(months_of[f])
-        groups.setdefault(f, []).append((w, float(r["FSUSIZE"] or 0), float(r["FSBEN"] or 0)))
+        groups.setdefault(f, []).append((w, number(r, "FSUSIZE"), number(r, "FSBEN")))
+    for col, n in unread.items():
+        if n:
+            raise DataError(f"snapqc: in {db.db}, {col} is blank or not a number on {n:,} unit(s) of the rows asked "
+                            "for: persons and benefits would be understated, so no totals are computed. Fetch the "
+                            "units (endpoint units) and treat those rows explicitly.", kind="api")
     if not groups:
         raise DataError(f"snapqc: no rows in {db.db} for that state/month", kind="bad_request")
     if states is None:
