@@ -225,8 +225,12 @@ def _expands_key(cmd: str, s: Secrets) -> str | None:
 
 SEP = r"(?:^|[;&|(`\n]|\$\(|\bcmd(?:\.exe)?\s+/[ck])\s*"
 END = r"\s*(?:$|[;&|)>`\n])"
+PRE = r"(?:command\s+|\\)?(?:[\w.~/-]*/)?"         # command env, \env, /usr/bin/env
+PROC_ENV = re.compile(r"^/proc/[^/]+/environ$")
 DUMPS = [
     re.compile(SEP + r"(?:env|printenv|set|export|typeset|declare)" + END),
+    # the same with options that still print everything, or by path: printenv -0, env -u X, /usr/bin/env
+    re.compile(SEP + PRE + r"(?:printenv(?:\s+(?:-0|--null))*|env(?:\s+(?:-0|--null|-u\s*\S+|--unset=\S+))*)" + END),
     re.compile(SEP + r"(?:export\s+-p|declare\s+-[a-zA-Z]*[xp][a-zA-Z]*|typeset\s+-[a-zA-Z]*x[a-zA-Z]*|env\s+-0)" + END),
     re.compile(r"(?i)(?:^|[\s(;|&'\"])env:\\?\*?(?=$|[\s'\";|)])"),                  # Get-ChildItem Env:
     re.compile(r"(?i)\bGetEnvironmentVariables\b"),
@@ -300,8 +304,12 @@ def decide(event: dict) -> str | None:
     if tool in ("Read", "NotebookRead"):
         p = ti.get("file_path") or ti.get("notebook_path")
         hit = p and s.secret_path(norm(p, cwd))
+        if p and not hit and s.key_set and PROC_ENV.match(norm(p, cwd).replace("\\", "/")):
+            hit = "a process's environment, which holds an API key"
         return f"it reads {hit}" if hit else None
     if tool == "Grep":
+        if s.key_set and PROC_ENV.match(norm(ti.get("path") or cwd, cwd).replace("\\", "/")):
+            return "it searches a process's environment, which holds an API key"
         hit = s.holds_secret(norm(ti.get("path") or cwd, cwd))
         return f"it searches {hit}" if hit else None
     if tool in ("Bash", "PowerShell", "shell", "local_shell", "exec_command"):

@@ -149,6 +149,22 @@ class TestDenies(HookTest):
         self.deny("Bash", {"command": "python -c \"import os; print(dict(os.environ))\""}, env=env)
         self.deny("Bash", {"command": "cat /proc/self/environ"}, env=env)
 
+    def test_environment_dumps_with_options_a_path_or_through_proc(self):
+        # S8: the same dumps, written in ways the dump rule did not match
+        env = {"BEA_API_KEY": FAKE_BEA}
+        for cmd in ("printenv -0", "printenv --null | tr '\\0' '\\n'", "env -u FOO", "env -0", "env --null",
+                    "/usr/bin/env", "/usr/bin/printenv", "command env", "\\env | sort", "cd /tmp; /bin/env > e.txt"):
+            self.deny("Bash", {"command": cmd}, env=env)
+        self.deny("Read", {"file_path": "/proc/self/environ"}, env=env)
+        self.deny("Grep", {"pattern": "API", "path": "/proc/self/environ"}, env=env)
+        # still fine: env used to run a command, and the same calls when no key is set
+        self.allow("Bash", {"command": "env -u FOO python analysis.py"}, env=env)
+        self.allow("Bash", {"command": "/usr/bin/env python3 analysis.py"}, env=env)
+        self.allow("Bash", {"command": "env -i PATH=/usr/bin python analysis.py"}, env=env)
+        self.allow("Bash", {"command": "printenv -0"})
+        self.allow("Read", {"file_path": "/proc/self/environ"})
+        self.allow("Read", {"file_path": "/proc/cpuinfo"}, env=env)
+
     def test_settings_json_only_while_it_holds_a_key(self):
         path = os.path.join(self.claude, "settings.json")
         self.settings({"FRED_API_KEY": FAKE})
