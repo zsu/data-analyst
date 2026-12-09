@@ -96,6 +96,34 @@ class TestNaep(PackTest):
         some = ad.normalize({}, {}, [row(2024, 999, 1), row(2024, 215.0, 0)])     # one small cell: no note
         self.assertIsNone(ad.withheld_note({"name": "g", "params": {}}, some))
 
+    def test_suppressed_comparison_row_has_no_gap(self):
+        # A14: a comparison with a withheld side arrives with gap 0 and -1 in its test columns (row shape of a
+        # live sigacrossvalue response, Wyoming grade 4 reading 2024, White vs Black, read 2026-12-09)
+        from testkit import load_pack_module
+        ad = load_pack_module("naep")
+        held = {"focalValLabel": "White", "targetValLabel": "Black", "focalValue": 225.81664491734,
+                "isFocalStatDisplayable": 1, "focalErrorFlag": 512, "targetValue": 999, "isTargetStatDisplayable": 0,
+                "targetErrorFlag": 769, "isSigDisplayable": 0, "gap": 0, "sig": "", "pValue": -1, "critPValue": -1,
+                "dof": -1, "famSize": -1, "seDiff": -1}
+        shown = {"focalValLabel": "White", "targetValLabel": "Hispanic", "focalValue": 225.81664491734,
+                 "isFocalStatDisplayable": 1, "focalErrorFlag": 512, "targetValue": 209.3705397099,
+                 "isTargetStatDisplayable": 1, "targetErrorFlag": 512, "isSigDisplayable": 1, "gap": 16.44610520744,
+                 "sig": "HIGHER", "pValue": 1.71965739514945e-06, "critPValue": 0.0333333333333333,
+                 "dof": 76.6638988815832, "famSize": 6, "seDiff": 3.17072325620529}
+        before = dict(shown)
+        h, s = ad.normalize({}, {}, [dict(held), dict(shown)])
+        self.assertEqual((h["value_flag"], h["targetValue"], h["targetValue_raw"]), ("suppressed", "", 999))
+        self.assertEqual((h["gap"], h["gap_raw"]), ("", 0))
+        for col in ("pValue", "critPValue", "dof", "famSize", "seDiff"):
+            self.assertEqual((h[col], h[col + "_raw"]), ("", -1), col)
+        self.assertEqual(h["focalValue"], 225.81664491734)                 # the side that is shown stays
+        self.assertEqual({k: s[k] for k in before}, before)                  # a displayable row is untouched
+        self.assertNotIn("gap_raw", s)
+        # a score row: the sample size and CV codes of a withheld cell go the same way
+        (c,) = ad.normalize({}, {}, [{"value": 999, "stdError": -1, "isStatDisplayable": 0, "errorFlag": 769,
+                                      "cellN": -1, "StatCV": -1}])
+        self.assertEqual((c["cellN"], c["cellN_raw"], c["StatCV"], c["StatCV_raw"]), ("", -1, "", -1))
+
     def test_repair_quotes_unit(self):
         import tempfile
         from testkit import load_pack_module

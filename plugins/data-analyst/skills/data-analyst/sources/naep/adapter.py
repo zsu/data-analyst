@@ -146,20 +146,29 @@ def normalize(req, ep, rows):
         if any(k in r for k in ("value", "focalValue", "stat1")):
             r["value_flag"] = "suppressed" if hidden else ""
         if hidden:
+            blanked = False
             for col in list(r):
                 if _sentinel(col, r[col]):
                     r[col + "_raw"], r[col] = r[col], ""
+                    blanked = blanked or col.lower() in ("focalvalue", "targetvalue")
+            if blanked and r.get("gap") not in (None, ""):      # a difference from a withheld side is no number
+                r["gap_raw"], r["gap"] = r["gap"], ""
     return rows
 
 
+MINUS_ONE_COLS = ("pvalue", "critpvalue", "dof", "famsize", "sediff", "celln", "statcv")
+
+
 def _sentinel(col: str, v) -> bool:
-    """NAEP's codes for a withheld cell: 999 in an estimate column, -1 in a standard-error column."""
+    """NAEP's codes for a withheld cell: 999 in an estimate column, -1 in a standard-error column and in the
+    columns that cannot be negative (a comparison's p-values, degrees of freedom, family size and standard error of
+    the difference; a cell's sample size and coefficient of variation)."""
     try:
         x = float(v)
     except (TypeError, ValueError):
         return False
     c = col.lower()
-    if "stderror" in c:
+    if "stderror" in c or c in MINUS_ONE_COLS:
         return x == -1
     return x == 999 and (c in ("value", "focalvalue", "targetvalue") or c.startswith("stat") and c[4:].isdigit())
 
