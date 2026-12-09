@@ -491,6 +491,18 @@ def _replicates(df: pd.DataFrame, prefix: str, expected: tuple[int, ...]) -> lis
     return reps
 
 
+def _replicates_complete(df: pd.DataFrame, reps: list[str], weight: str) -> None:
+    """Refuse rows that have the full weight but a blank replicate weight (a pooled extract whose older samples
+    carry no replicates: ACS before 2005, ASEC before 2005). Each replicate estimate would cover fewer people
+    than the estimate itself, and that difference would be counted as sampling error."""
+    w = pd.to_numeric(df[weight], errors="coerce")
+    gap = df[reps].isna().any(axis=1) & w.notna() & (w != 0)
+    if gap.any():
+        raise ValueError(f"{int(gap.sum()):,} row(s) have {weight} but no replicate weight in at least one of "
+                         f"{reps[0]}..{reps[-1]} (samples without replicate weights in a pooled extract?). Keep only "
+                         "the samples that have them before computing a replicate standard error, or use lin_se().")
+
+
 def rep_se(df: pd.DataFrame, estimator: Callable, collection: str, weight: str | None = None,
            prefix: str = "REPWTP") -> tuple[float, float]:
     """Replicate-weight SE (successive difference replication), the Census-recommended method.
@@ -509,6 +521,7 @@ def rep_se(df: pd.DataFrame, estimator: Callable, collection: str, weight: str |
         raise ValueError(f"No {prefix}1..n columns: add REPWTP (person estimates) or REPWT with weight='HHWT' "
                          "(ACS) or 'ASECWTH' (CPS ASEC) and prefix='REPWT' (household estimates) to the extract to use rep_se() (ACS and CPS ASEC "
                          "only: CPS basic monthly files have no replicate weights; use an approximate SE and say so).")
+    _replicates_complete(df, reps, weight)
     theta = estimator(df, weight)
     th = np.array([estimator(df, r) for r in reps])
     return theta, float(np.sqrt(4.0 / len(reps) * np.sum((th - theta) ** 2)))
@@ -710,6 +723,7 @@ def wls(df: pd.DataFrame, y: str, numeric: list[str] = (), categorical: list[str
         if not reps:
             raise ValueError("se='replicate' needs REPWTP1..n columns in the extract (NHIS and MEPS have none: "
                              "use se='cluster' with cluster='DPSU' from survey_design())")
+        _replicates_complete(d, reps, weight)
         B = np.array([fit(d[r].to_numpy(float)) for r in reps])
         V = 4.0 / len(reps) * ((B - b) ** 2).sum(axis=0)
         ses = np.sqrt(V)

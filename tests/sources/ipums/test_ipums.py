@@ -356,6 +356,28 @@ class TestIpums(PackTest):
         with self.assertRaisesRegex(ValueError, "40 replicate"):
             stats.wls(half, "y", ["z"], se="replicate")
 
+    def test_replicate_se_refuses_rows_without_replicate_weights(self):
+        # A8: a pooled extract whose older samples have no REPWTP (blank cells) must not give an SE
+        import numpy as np
+        import pandas as pd
+        stats = _stats(self.pack_dir)
+        rng = np.random.default_rng(2)
+        n = 400
+        df = pd.DataFrame({"y": rng.normal(50000, 20000, n), "z": rng.normal(size=n), "PERWT": rng.uniform(50, 150, n)})
+        df = pd.concat([df, pd.DataFrame({f"REPWTP{i}": df.PERWT * rng.uniform(0.3, 1.7, n) for i in range(1, 81)})],
+                       axis=1)
+        mean = lambda d, wt: stats.wmean(d["y"], d[wt])
+        blank = df.copy()
+        blank.loc[:199, [f"REPWTP{i}" for i in range(1, 81)]] = np.nan
+        with self.assertRaisesRegex(ValueError, "200 row"):
+            stats.rep_se(blank, mean, "usa")
+        with self.assertRaisesRegex(ValueError, "200 row"):
+            stats.wls(blank, "y", ["z"], se="replicate")
+        # rows outside the weighted universe (no full weight either) are not a gap
+        out = blank.copy()
+        out.loc[:199, "PERWT"] = np.nan
+        self.assertGreater(stats.rep_se(out, mean, "usa")[1], 0)
+
     def test_health_survey_recodes(self):
         stats = _stats(self.pack_dir)
         import pandas as pd
